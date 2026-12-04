@@ -1,6 +1,5 @@
 """Premium developer-tool Streamlit frontend for CodeReviewer AI."""
 
-import os
 import sys
 from pathlib import Path
 from typing import Any
@@ -12,6 +11,7 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
+from frontend.backend_config import get_backend_url
 from demo_account import (
     DEMO_LOGIN_EMAIL,
     DEMO_LOGIN_PASSWORD,
@@ -27,7 +27,7 @@ from frontend.components import (
     render_top_navbar,
 )
 
-BACKEND_URL = os.getenv("BACKEND_API_URL", "http://127.0.0.1:8000").rstrip("/")
+BACKEND_URL = get_backend_url()
 REQUEST_TIMEOUT = 300.0
 
 NAV_OPTIONS = {
@@ -71,7 +71,10 @@ def _api_request(
         if not silent:
             st.error(
                 f"Cannot connect to FastAPI backend at `{BACKEND_URL}`. "
-                "Start it with `python -m uvicorn app.main:app --reload`."
+                "On Streamlit Cloud, deploy the API separately and set "
+                "`BACKEND_API_URL` in the app's Secrets; localhost points to the "
+                "Streamlit server. For local development, start it with "
+                "`python -m uvicorn app.main:app --reload`."
             )
         return None
     except httpx.TimeoutException:

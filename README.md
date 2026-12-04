@@ -392,6 +392,11 @@ docker run --env-file .env -p 8000:8000 codereviewer-ai
 BACKEND_API_URL=https://your-backend-url python -m streamlit run frontend/app.py --server.port 8501 --server.address 0.0.0.0
 ```
 
+For Streamlit Community Cloud, deploy the FastAPI backend separately, then add
+`BACKEND_API_URL = "https://your-backend-url"` under the app's **Settings >
+Secrets**. Do not use `127.0.0.1` or `localhost` there; those addresses point to
+the Streamlit app's own server, not your computer or a separately hosted API.
+
 ---
 
 ## Testing
