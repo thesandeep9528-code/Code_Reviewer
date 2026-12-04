@@ -38,6 +38,31 @@ def parse_github_repo_url(url: str) -> tuple[str, str]:
     return owner, repo
 
 
+class GitHubFilesRequest(BaseModel):
+    """Input payload for listing supported Python files in a public GitHub repo."""
+
+    repo_url: str = Field(
+        ...,
+        description="Public GitHub repository URL (https://github.com/owner/repo).",
+    )
+
+    @field_validator("repo_url")
+    @classmethod
+    def validate_repo_url(cls, value: str) -> str:
+        """Validate GitHub repository URL format."""
+        parse_github_repo_url(value)
+        return value.strip()
+
+
+class GitHubFilesResponse(BaseModel):
+    """Supported Python files discovered in a public GitHub repository."""
+
+    repository: RepositoryInfo
+    total_supported_files: int = Field(ge=0)
+    supported_files: list[str] = Field(default_factory=list)
+    max_selectable_files: int = Field(ge=1)
+
+
 class GitHubReviewRequest(BaseModel):
     """Input payload for reviewing a public GitHub repository."""
 

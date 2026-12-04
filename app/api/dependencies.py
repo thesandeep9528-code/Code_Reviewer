@@ -7,6 +7,7 @@ from app.services.advanced_llm_client import OpenAIAdvancedReviewClient
 from app.services.advanced_review_service import AdvancedReviewService
 from app.services.github_client import GitHubClient
 from app.services.github_review_service import GitHubReviewService
+from app.services.history_store import ReviewHistoryStore
 from app.services.hybrid_llm_client import OpenAIHybridReviewClient
 from app.services.hybrid_review_service import HybridReviewService
 from app.services.llm_client import OpenAICodeReviewClient
@@ -94,3 +95,10 @@ def get_advanced_review_service(
         static_service=static_service,
         advanced_llm_client=advanced_llm_client,
     )
+
+
+def get_history_store(
+    settings: Settings = Depends(get_settings),
+) -> ReviewHistoryStore:
+    """Provide the JSON-backed ReviewHistoryStore."""
+    return ReviewHistoryStore(file_path=settings.history_file_path)

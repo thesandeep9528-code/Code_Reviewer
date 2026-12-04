@@ -11,6 +11,8 @@ from app.core.exceptions import (
 )
 from app.schemas.github_review import (
     FileReviewResult,
+    GitHubFilesRequest,
+    GitHubFilesResponse,
     GitHubReviewRequest,
     GitHubReviewResponse,
     ProblematicFileSummary,
@@ -66,6 +68,24 @@ class GitHubReviewService:
         self._settings = settings
         self._github_client = github_client
         self._hybrid_review_service = hybrid_review_service
+
+    async def list_repository_files(
+        self, request: GitHubFilesRequest
+    ) -> GitHubFilesResponse:
+        """Fetch repository metadata and return filtered supported Python files."""
+        owner, repo_name = parse_github_repo_url(request.repo_url)
+        repo_info = await self._github_client.fetch_repository_info(owner, repo_name)
+        raw_tree = await self._github_client.fetch_file_tree(
+            owner, repo_name, repo_info.default_branch
+        )
+        supported_entries, _ = self._filter_tree(raw_tree)
+        supported_paths = [path for path, _ in supported_entries]
+        return GitHubFilesResponse(
+            repository=repo_info,
+            total_supported_files=len(supported_paths),
+            supported_files=supported_paths,
+            max_selectable_files=self._settings.github_max_files,
+        )
 
     async def review_repository(
         self, request: GitHubReviewRequest

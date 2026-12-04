@@ -31,6 +31,8 @@ class Settings(BaseSettings):
     github_max_files: int = Field(default=10, ge=1, le=50)
     github_max_file_size_bytes: int = Field(default=100_000, ge=1024, le=1_000_000)
 
+    history_file_path: str = Field(default="data/review_history.json")
+
 
 @lru_cache
 def get_settings() -> Settings:

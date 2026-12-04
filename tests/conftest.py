@@ -34,7 +34,7 @@ def make_httpx2_response(status_code: int) -> httpx2.Response:
 
 
 @pytest.fixture
-def test_settings() -> Settings:
+def test_settings(tmp_path: object) -> Settings:
     """Provide deterministic test settings without reading real secrets."""
     return Settings(
         app_name="CodeReviewer AI",
@@ -45,6 +45,7 @@ def test_settings() -> Settings:
         openai_timeout_seconds=10.0,
         openai_max_retries=0,
         max_code_length=50000,
+        history_file_path=str(tmp_path) + "/test_history.json",
     )
 
 
