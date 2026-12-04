@@ -21,6 +21,11 @@ from app.schemas.auth import (
     UserPublic,
 )
 from app.services.auth_store import UserStore
+from demo_account import (
+    DEMO_LOGIN_EMAIL,
+    DEMO_LOGIN_PASSWORD,
+    DEMO_LOGIN_USERNAME,
+)
 
 
 class AuthService:
@@ -47,13 +52,27 @@ class AuthService:
         token = self._create_token(user.user_id, user.username)
         return AuthTokenResponse(access_token=token, user=user)
 
+    def ensure_demo_account(self) -> None:
+        """Create the local demo account when explicitly enabled."""
+        if not self._settings.demo_login_enabled:
+            return
+        if self._user_store.find_by_email(DEMO_LOGIN_EMAIL) is not None:
+            return
+        self.register(
+            RegisterRequest(
+                username=DEMO_LOGIN_USERNAME,
+                email=DEMO_LOGIN_EMAIL,
+                password=DEMO_LOGIN_PASSWORD,
+            )
+        )
+
     def login(self, request: LoginRequest) -> AuthTokenResponse:
-        """Authenticate an existing user and return an access token."""
-        record = self._user_store.find_by_identifier(request.username_or_email)
+        """Authenticate an existing user by email and return an access token."""
+        record = self._user_store.find_by_email(request.email)
         if record is None or not self._verify_password(
             request.password, str(record.get("password_hash", ""))
         ):
-            raise AuthInvalidCredentialsError("Invalid username/email or password.")
+            raise AuthInvalidCredentialsError("Invalid email or password.")
 
         user = self._to_public(record)
         token = self._create_token(user.user_id, user.username)

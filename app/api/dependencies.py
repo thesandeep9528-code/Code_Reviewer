@@ -120,7 +120,9 @@ def get_auth_service(
     user_store: UserStore = Depends(get_user_store),
 ) -> AuthService:
     """Provide AuthService for registration, login, and token verification."""
-    return AuthService(settings=settings, user_store=user_store)
+    auth_service = AuthService(settings=settings, user_store=user_store)
+    auth_service.ensure_demo_account()
+    return auth_service
 
 
 def get_current_user(

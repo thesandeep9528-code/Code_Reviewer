@@ -37,19 +37,19 @@ class RegisterRequest(BaseModel):
 
 
 class LoginRequest(BaseModel):
-    """Payload for authenticating an existing user."""
+    """Payload for authenticating an existing user by email."""
 
-    username_or_email: str = Field(..., min_length=1)
+    email: str = Field(..., min_length=5, max_length=255)
     password: str = Field(..., min_length=1)
 
-    @field_validator("username_or_email")
+    @field_validator("email")
     @classmethod
-    def strip_identifier(cls, value: str) -> str:
-        """Trim whitespace from login identifier."""
+    def validate_login_email(cls, value: str) -> str:
+        """Normalize and validate the login email."""
         cleaned = value.strip()
-        if not cleaned:
-            raise ValueError("Username or email must not be empty.")
-        return cleaned
+        if not _EMAIL_RE.match(cleaned):
+            raise ValueError("Invalid email address format.")
+        return cleaned.lower()
 
 
 class UserPublic(BaseModel):

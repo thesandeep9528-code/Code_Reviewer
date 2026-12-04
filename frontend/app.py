@@ -6,6 +6,11 @@ from typing import Any
 import httpx
 import streamlit as st
 
+from demo_account import (
+    DEMO_LOGIN_EMAIL,
+    DEMO_LOGIN_PASSWORD,
+    demo_login_is_enabled,
+)
 from frontend.components import (
     inject_global_styles,
     normalize_report_fields,
@@ -321,23 +326,39 @@ def _render_auth_gate() -> None:
 
         tab_login, tab_register = st.tabs(["Sign In", "Create Account"])
         with tab_login:
-            with st.form("login_form"):
-                identifier = st.text_input(
-                    "Username or Email", placeholder="developer@example.com"
+            if demo_login_is_enabled():
+                st.info(
+                    "Local demo credentials — "
+                    f"Email: `{DEMO_LOGIN_EMAIL}` · "
+                    f"Password: `{DEMO_LOGIN_PASSWORD}`"
                 )
-                password = st.text_input("Password", type="password")
+                if st.button("Use demo credentials", key="use_demo_login"):
+                    st.session_state["login_email"] = DEMO_LOGIN_EMAIL
+                    st.session_state["login_password"] = DEMO_LOGIN_PASSWORD
+                    st.rerun()
+            with st.form("login_form"):
+                email = st.text_input(
+                    "Email",
+                    placeholder="developer@example.com",
+                    key="login_email",
+                )
+                password = st.text_input(
+                    "Password",
+                    type="password",
+                    key="login_password",
+                )
                 submitted = st.form_submit_button(
                     "Sign In", type="primary", use_container_width=True
                 )
             if submitted:
-                if not identifier.strip() or not password:
-                    st.warning("Please enter both your username/email and password.")
+                if not email.strip() or not password:
+                    st.warning("Please enter both your email and password.")
                 else:
                     resp = _api_request(
                         "POST",
                         "/api/v1/auth/login",
                         {
-                            "username_or_email": identifier.strip(),
+                            "email": email.strip(),
                             "password": password,
                         },
                     )
