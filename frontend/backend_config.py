@@ -1,20 +1,39 @@
-"""Backend connection settings for the Streamlit frontend."""
+"""Load backend settings supplied through Streamlit Community Cloud secrets."""
 
 import os
 
 import streamlit as st
 from streamlit.errors import StreamlitSecretNotFoundError
 
-DEFAULT_BACKEND_URL = "http://127.0.0.1:8000"
+_SETTINGS_KEYS = (
+    "APP_NAME",
+    "APP_ENV",
+    "LOG_LEVEL",
+    "OPENAI_API_KEY",
+    "OPENAI_MODEL",
+    "OPENAI_TIMEOUT_SECONDS",
+    "OPENAI_MAX_RETRIES",
+    "MAX_CODE_LENGTH",
+    "GITHUB_API_BASE_URL",
+    "GITHUB_TOKEN",
+    "GITHUB_TIMEOUT_SECONDS",
+    "GITHUB_MAX_FILES",
+    "GITHUB_MAX_FILE_SIZE_BYTES",
+    "HISTORY_FILE_PATH",
+    "AUTH_SECRET_KEY",
+    "AUTH_USERS_FILE_PATH",
+    "AUTH_TOKEN_EXPIRE_HOURS",
+    "AUTH_REQUIRED",
+    "DEMO_LOGIN_ENABLED",
+)
 
 
-def get_backend_url() -> str:
-    """Read the backend URL from environment variables or Streamlit secrets."""
-    backend_url = os.getenv("BACKEND_API_URL")
-    if not backend_url:
+def load_backend_settings_from_secrets() -> None:
+    """Expose supported Streamlit secrets as environment settings for FastAPI."""
+    for key in _SETTINGS_KEYS:
         try:
-            backend_url = st.secrets.get("BACKEND_API_URL")
+            value = st.secrets.get(key)
         except StreamlitSecretNotFoundError:
-            backend_url = None
-
-    return (backend_url or DEFAULT_BACKEND_URL).strip().rstrip("/")
+            return
+        if value is not None:
+            os.environ.setdefault(key, str(value))

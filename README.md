@@ -387,15 +387,25 @@ docker build -t codereviewer-ai .
 docker run --env-file .env -p 8000:8000 codereviewer-ai
 ```
 
-### Streamlit Frontend (Connected to Deployed Backend)
+### Streamlit Community Cloud
 ```bash
-BACKEND_API_URL=https://your-backend-url python -m streamlit run frontend/app.py --server.port 8501 --server.address 0.0.0.0
+python -m streamlit run frontend/app.py
 ```
 
-For Streamlit Community Cloud, deploy the FastAPI backend separately, then add
-`BACKEND_API_URL = "https://your-backend-url"` under the app's **Settings >
-Secrets**. Do not use `127.0.0.1` or `localhost` there; those addresses point to
-the Streamlit app's own server, not your computer or a separately hosted API.
+Set the Streamlit Cloud **Main file path** to `frontend/app.py`. The frontend
+calls the FastAPI app in-process, so no separate API host or `BACKEND_API_URL`
+is required. Add application settings under **App settings > Secrets**, for
+example:
+
+```toml
+OPENAI_API_KEY = "your-openai-api-key"
+AUTH_SECRET_KEY = "replace-with-a-long-random-secret"
+DEMO_LOGIN_ENABLED = true
+```
+
+Only add `DEMO_LOGIN_ENABLED = true` if you intend to expose the public demo
+credentials. The app stores user accounts and review history in local JSON
+files; Streamlit Cloud may discard those files when the app restarts.
 
 ---
 

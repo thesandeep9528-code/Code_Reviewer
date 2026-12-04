@@ -11,7 +11,8 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from frontend.backend_config import get_backend_url
+from frontend.api_client import request_local_api
+from frontend.backend_config import load_backend_settings_from_secrets
 from demo_account import (
     DEMO_LOGIN_EMAIL,
     DEMO_LOGIN_PASSWORD,
@@ -27,7 +28,7 @@ from frontend.components import (
     render_top_navbar,
 )
 
-BACKEND_URL = get_backend_url()
+load_backend_settings_from_secrets()
 REQUEST_TIMEOUT = 300.0
 
 NAV_OPTIONS = {
@@ -53,37 +54,31 @@ def _api_request(
     payload: dict[str, Any] | None = None,
     silent: bool = False,
 ) -> dict[str, Any] | list[Any] | None:
-    """Send an HTTP request to FastAPI and surface user-friendly errors."""
-    url = f"{BACKEND_URL}{path}"
+    """Call the in-process FastAPI app and surface user-friendly errors."""
     headers: dict[str, str] = {}
     token = st.session_state.get("auth_token")
     if isinstance(token, str) and token:
         headers["Authorization"] = f"Bearer {token}"
 
     try:
-        with httpx.Client(timeout=REQUEST_TIMEOUT) as client:
-            response = (
-                client.get(url, headers=headers)
-                if method == "GET"
-                else client.post(url, json=payload, headers=headers)
-            )
-    except httpx.ConnectError:
-        if not silent:
-            st.error(
-                f"Cannot connect to FastAPI backend at `{BACKEND_URL}`. "
-                "On Streamlit Cloud, deploy the API separately and set "
-                "`BACKEND_API_URL` in the app's Secrets; localhost points to the "
-                "Streamlit server. For local development, start it with "
-                "`python -m uvicorn app.main:app --reload`."
-            )
-        return None
+        response = request_local_api(
+            method,
+            path,
+            payload=payload,
+            headers=headers,
+            timeout=REQUEST_TIMEOUT,
+        )
     except httpx.TimeoutException:
         if not silent:
             st.error("Request timed out while waiting for the backend.")
         return None
     except httpx.HTTPError as exc:
         if not silent:
-            st.error(f"Network error while contacting backend: {exc}")
+            st.error(f"Error while calling the in-process backend: {exc}")
+        return None
+    except RuntimeError as exc:
+        if not silent:
+            st.error(f"Could not run the in-process backend: {exc}")
         return None
 
     if response.status_code >= 400:

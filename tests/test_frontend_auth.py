@@ -1,10 +1,13 @@
 """Tests for the Streamlit sign-in controls."""
 
+import os
+
 import pytest
 from streamlit.testing.v1 import AppTest
 
 from demo_account import DEMO_LOGIN_EMAIL, DEMO_LOGIN_PASSWORD
-from frontend.backend_config import get_backend_url
+from frontend.api_client import request_local_api
+from frontend.backend_config import load_backend_settings_from_secrets
 
 
 def test_demo_button_fills_email_and_password(
@@ -24,27 +27,23 @@ def test_demo_button_fills_email_and_password(
     assert not app.exception
 
 
-def test_backend_url_uses_streamlit_secret(
+def test_backend_settings_load_from_streamlit_secrets(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Cloud secrets provide the API URL when no environment variable is set."""
-    monkeypatch.delenv("BACKEND_API_URL", raising=False)
+    """Cloud settings are available to FastAPI before its first request."""
+    monkeypatch.delenv("AUTH_SECRET_KEY", raising=False)
     monkeypatch.setattr(
         "frontend.backend_config.st.secrets",
-        {"BACKEND_API_URL": "https://api.example.com/"},
+        {"AUTH_SECRET_KEY": "test-auth-secret"},
     )
 
-    assert get_backend_url() == "https://api.example.com"
+    load_backend_settings_from_secrets()
+    assert os.environ["AUTH_SECRET_KEY"] == "test-auth-secret"
 
 
-def test_backend_url_prefers_environment_variable(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """The environment variable remains the local/deployment override."""
-    monkeypatch.setenv("BACKEND_API_URL", "https://env-api.example.com/")
-    monkeypatch.setattr(
-        "frontend.backend_config.st.secrets",
-        {"BACKEND_API_URL": "https://secret-api.example.com"},
-    )
+def test_in_process_api_health_check() -> None:
+    """The Streamlit frontend can call FastAPI without a network server."""
+    response = request_local_api("GET", "/health", timeout=10.0)
 
-    assert get_backend_url() == "https://env-api.example.com"
+    assert response.status_code == 200
+    assert response.json()["status"] == "ok"
