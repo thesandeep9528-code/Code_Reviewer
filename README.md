@@ -53,42 +53,64 @@
 ### 1. Direct & Hybrid Code Review Workflow
 
 ```mermaid
-flowchart LR
-    A["1. User / Streamlit UI"] -->|"POST Python Code"| B["2. FastAPI & Pydantic Validation"]
-    B -->|"Non-empty, Python-only"| C["3. Static Analysis Engine"]
-    C --> C1["AST Analyzer"]
-    C --> C2["Pylint Subprocess"]
-    C --> C3["Bandit Subprocess"]
-    C1 & C2 & C3 --> D["4. Normalizer & Deduplicator"]
-    D --> E["5. Hybrid Prompt Builder"]
-    E -->|"Line-Numbered Code + Static Findings"| F["6. OpenAI LLM Verification"]
-    F --> G["7. Merger & Provenance Tagging"]
-    G --> H["8. Deterministic Scorer (0-100)"]
-    H --> I["9. Save History & Return JSON"]
+%%{init: {'theme': 'base', 'themeVariables': { 'fontSize': '18px', 'fontFamily': 'Segoe UI, Inter, Arial, sans-serif', 'primaryTextColor': '#ffffff', 'lineColor': '#64748b' }}}%%
+flowchart TD
+    A["1. User / Streamlit UI<br/>Paste Python Code"]:::ui --> B["2. FastAPI Validation<br/>Non-empty Python & Size Check"]:::api
+    B --> C["3. Static Analysis Engine<br/>(Never Executes Code)"]:::static
+
+    C --> C1["AST Analyzer<br/>Complexity, Unused, Edge Cases"]:::tool
+    C --> C2["Pylint Subprocess<br/>Code Quality & Style"]:::tool
+    C --> C3["Bandit Subprocess<br/>Security & Secrets"]:::tool
+
+    C1 & C2 & C3 --> D["4. Normalizer & Deduplicator<br/>Merge Duplicate Tool Findings"]:::norm
+    D --> E["5. Hybrid Prompt Builder<br/>Line-Numbered Code + Static Findings"]:::ai
+    E --> F["6. OpenAI LLM Verification<br/>Verify Static + Find Logic/Edge Bugs"]:::ai
+    F --> G["7. Merger & Provenance<br/>Confirmed | Disputed | AI Suggestion"]:::merge
+    G --> H["8. Deterministic Scorer (0-100)<br/>Transparent Severity x Source Weights"]:::score
+    H --> I["9. Save to History & Return JSON"]:::output
+
+    classDef ui fill:#2563eb,stroke:#1d4ed8,stroke-width:2px,color:#ffffff
+    classDef api fill:#0891b2,stroke:#0e7490,stroke-width:2px,color:#ffffff
+    classDef static fill:#d97706,stroke:#b45309,stroke-width:2px,color:#ffffff
+    classDef tool fill:#f59e0b,stroke:#d97706,stroke-width:2px,color:#111827
+    classDef norm fill:#ea580c,stroke:#c2410c,stroke-width:2px,color:#ffffff
+    classDef ai fill:#7c3aed,stroke:#6d28d9,stroke-width:2px,color:#ffffff
+    classDef merge fill:#db2777,stroke:#be185d,stroke-width:2px,color:#ffffff
+    classDef score fill:#059669,stroke:#047857,stroke-width:2px,color:#ffffff
+    classDef output fill:#16a34a,stroke:#15803d,stroke-width:2px,color:#ffffff
 ```
 
 ### 2. GitHub Repository Review Workflow
 
 ```mermaid
+%%{init: {'theme': 'base', 'themeVariables': { 'fontSize': '16px', 'fontFamily': 'Segoe UI, Inter, Arial, sans-serif', 'actorBkg': '#2563eb', 'actorBorder': '#1d4ed8', 'actorTextColor': '#ffffff', 'noteBkgColor': '#fef3c7', 'noteTextColor': '#111827', 'signalColor': '#334155', 'signalTextColor': '#0f172a' }}}%%
 sequenceDiagram
     actor User
-    participant UI as Streamlit Frontend
+    participant UI as Streamlit UI
     participant API as FastAPI Backend
     participant GH as GitHub REST API
-    participant Engine as Hybrid Review Engine
+    participant Engine as Hybrid Engine
 
-    User->>UI: Enter public GitHub URL
-    UI->>API: POST /api/v1/github-review/files
-    API->>GH: GET /repos/{owner}/{repo} & /git/trees/{branch}?recursive=1
-    GH-->>API: Default branch + file tree metadata
-    API-->>UI: Filtered list of supported .py files
-    User->>UI: Select Python files & click Start Review
-    UI->>API: POST /api/v1/github-review (selected_files)
-    loop For each selected file
-        API->>GH: GET /contents/{file_path}?ref={branch}
-        API->>Engine: Run Hybrid Review (Static + AI + Score)
+    rect rgb(239, 246, 255)
+        User->>UI: 1. Enter Public GitHub Repo URL
+        UI->>API: 2. POST /api/v1/github-review/files
+        API->>GH: 3. Fetch Default Branch & File Tree
+        GH-->>API: Tree Metadata (.py, .venv, node_modules, etc.)
+        API-->>UI: 4. Return Filtered Python (.py) Files
     end
-    API-->>UI: Aggregated Repo Score, Severity Distribution & File Reports
+
+    rect rgb(245, 243, 255)
+        User->>UI: 5. Select Files & Click Start Review
+        UI->>API: 6. POST /api/v1/github-review (selected_files)
+        loop Each Selected Python File
+            API->>GH: Fetch UTF-8 File Content
+            API->>Engine: Run Static + AI + Deterministic Score
+        end
+    end
+
+    rect rgb(236, 253, 245)
+        API-->>UI: 7. Repo Score, Severity Breakdown & File Reports
+    end
 ```
 
 ### 3. Safety & Execution Guarantee
