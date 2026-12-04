@@ -9,6 +9,7 @@ from app.prompts.python_review import (
     build_python_review_user_prompt,
 )
 from app.schemas.review import CodeReviewRequest, CodeReviewResponse
+from app.services.finding_enrichment import validate_and_extract_snippet
 from app.services.llm_client import CodeReviewLLMClient
 
 logger = logging.getLogger(__name__)
@@ -58,6 +59,18 @@ class ReviewService:
             system_prompt=PYTHON_REVIEW_SYSTEM_PROMPT,
             user_prompt=user_prompt,
         )
+
+        result.original_code = request.code
+        for issue in result.issues:
+            line, end_line, snippet = validate_and_extract_snippet(
+                code=request.code,
+                line_number=issue.line_number,
+                end_line_number=issue.end_line_number,
+            )
+            issue.file_name = request.filename
+            issue.line_number = line
+            issue.end_line_number = end_line
+            issue.original_code_snippet = snippet
 
         logger.info(
             "Completed Python code review (quality_score=%d, issues=%d)",

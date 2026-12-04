@@ -1,4 +1,4 @@
-"""Minimal Streamlit frontend for CodeReviewer AI (all logic runs via FastAPI)."""
+"""Premium developer-tool Streamlit frontend for CodeReviewer AI."""
 
 import os
 from typing import Any
@@ -6,151 +6,372 @@ from typing import Any
 import httpx
 import streamlit as st
 
+from frontend.components import (
+    inject_global_styles,
+    normalize_report_fields,
+    render_code_viewer,
+    render_detailed_findings,
+    render_review_summary_bar,
+    render_side_by_side_comparison,
+    render_top_navbar,
+)
+
 BACKEND_URL = os.getenv("BACKEND_API_URL", "http://127.0.0.1:8000").rstrip("/")
 REQUEST_TIMEOUT = 120.0
 
-st.set_page_config(page_title="CodeReviewer AI", layout="wide")
-st.title("CodeReviewer AI")
-st.caption(f"Connected to FastAPI backend: `{BACKEND_URL}`")
+NAV_OPTIONS = {
+    "Overview": "◈  Overview",
+    "Direct Code Review": "⟨/⟩  Direct Code Review",
+    "GitHub Review": "⑂  GitHub Review",
+    "Review History": "◷  Review History",
+}
+
+st.set_page_config(
+    page_title="CodeReviewer AI",
+    page_icon="</>",
+    layout="wide",
+    initial_sidebar_state="expanded",
+)
+
+inject_global_styles()
 
 
 def _api_request(
-    method: str, path: str, payload: dict[str, Any] | None = None
+    method: str,
+    path: str,
+    payload: dict[str, Any] | None = None,
+    silent: bool = False,
 ) -> dict[str, Any] | list[Any] | None:
-    """Send an HTTP request to FastAPI and display user-friendly errors on failure."""
+    """Send an HTTP request to FastAPI and surface user-friendly errors."""
     url = f"{BACKEND_URL}{path}"
     try:
         with httpx.Client(timeout=REQUEST_TIMEOUT) as client:
-            if method == "GET":
-                response = client.get(url)
-            else:
-                response = client.post(url, json=payload)
+            response = (
+                client.get(url)
+                if method == "GET"
+                else client.post(url, json=payload)
+            )
     except httpx.ConnectError:
-        st.error(
-            f"Cannot connect to backend at {BACKEND_URL}. "
-            "Ensure FastAPI is running (`python -m uvicorn app.main:app --reload`)."
-        )
+        if not silent:
+            st.error(
+                f"Cannot connect to FastAPI backend at `{BACKEND_URL}`. "
+                "Start it with `python -m uvicorn app.main:app --reload`."
+            )
         return None
     except httpx.TimeoutException:
-        st.error("Request timed out while waiting for the backend response.")
+        if not silent:
+            st.error("Request timed out while waiting for the backend.")
         return None
     except httpx.HTTPError as exc:
-        st.error(f"Network error while contacting backend: {exc}")
+        if not silent:
+            st.error(f"Network error while contacting backend: {exc}")
         return None
 
     if response.status_code >= 400:
-        try:
-            err_body = response.json()
-            detail = err_body.get("detail") or err_body
-        except ValueError:
-            detail = response.text
-        st.error(f"Backend error (HTTP {response.status_code}): {detail}")
+        if not silent:
+            try:
+                err_body = response.json()
+                detail = err_body.get("detail") or err_body
+            except ValueError:
+                detail = response.text
+            st.error(f"Backend error (HTTP {response.status_code}): {detail}")
         return None
 
     return response.json()
 
 
-def _render_findings_list(findings: list[dict[str, Any]]) -> None:
-    if not findings:
-        st.success("No issues detected.")
+def _navigate(page: str) -> None:
+    st.session_state["nav"] = page
+    st.rerun()
+
+
+def _render_full_review_report(
+    data: dict[str, Any],
+    *,
+    default_file: str,
+    jump_key: str,
+) -> None:
+    summary, findings, original_code, improved_code = normalize_report_fields(
+        data, default_file=default_file
+    )
+    sev_filter, cat_filter = render_review_summary_bar(
+        data, findings, summary, key_prefix=jump_key
+    )
+
+    st.subheader("Line-by-Line Findings")
+    render_detailed_findings(
+        findings,
+        sev_filter=sev_filter,
+        cat_filter=cat_filter,
+        default_file=default_file,
+        jump_state_key=jump_key,
+    )
+
+    st.subheader("Before / After Code Comparison")
+    focus_line = st.session_state.get(jump_key)
+    render_side_by_side_comparison(
+        original_code=original_code,
+        improved_code=improved_code,
+        findings=findings,
+        focus_line=focus_line,
+    )
+
+
+def _render_github_report_view(
+    gh_result: dict[str, Any], *, prefix: str
+) -> None:
+    """Render repository summary, file navigation, findings, and Before/After diff."""
+    repo_name = gh_result.get("repository", {}).get("full_name", "")
+    if repo_name:
+        st.subheader(repo_name)
+    if gh_result.get("repository_summary"):
+        st.write(gh_result["repository_summary"])
+
+    g1, g2, g3 = st.columns(3)
+    with g1:
+        st.markdown(
+            f'<div class="cr-card"><div class="cr-metric-label">Repository Quality Score</div>'
+            f'<div class="cr-metric-value" style="color:#7ee787;">{gh_result.get("overall_quality_score", 0)} / 100</div></div>',
+            unsafe_allow_html=True,
+        )
+    with g2:
+        st.markdown(
+            f'<div class="cr-card"><div class="cr-metric-label">Files Analyzed</div>'
+            f'<div class="cr-metric-value">{gh_result.get("files_analyzed", 0)}</div></div>',
+            unsafe_allow_html=True,
+        )
+    with g3:
+        st.markdown(
+            f'<div class="cr-card"><div class="cr-metric-label">Total Findings</div>'
+            f'<div class="cr-metric-value" style="color:#ffa657;">{gh_result.get("total_findings", 0)}</div></div>',
+            unsafe_allow_html=True,
+        )
+
+    file_results = gh_result.get("file_results", [])
+    if not file_results:
+        st.info("No analyzed Python file results available in this report.")
         return
 
-    for item in findings:
-        severity = item.get("severity", "Unknown")
-        category = item.get("category", "General")
-        line = item.get("line_number")
-        line_label = f"Line {line}" if line is not None else "General"
-        source = item.get("source")
-        header = f"[{severity}] {category} ({line_label})"
-        if source:
-            header += f" — {source}"
-
-        with st.expander(header, expanded=False):
-            st.write("**Explanation:**", item.get("explanation", ""))
-            st.write("**Suggested Fix:**", item.get("suggested_fix", ""))
-            if item.get("disagreement_note"):
-                st.info(f"AI Disagreement Note: {item['disagreement_note']}")
-
-
-def _render_direct_report(data: dict[str, Any]) -> None:
-    col1, col2 = st.columns(2)
-    col1.metric("Quality Score", f"{data.get('quality_score', 'N/A')} / 100")
-
-    if "issues" in data and "total_findings" not in data:
-        # AI-only response shape
-        issues = data.get("issues", [])
-        col2.metric("Total Findings", len(issues))
-        st.write("**Summary:**", data.get("summary", ""))
-        _render_findings_list(issues)
-        if data.get("improved_code"):
-            st.subheader("Improved Code")
-            st.code(data["improved_code"], language="python")
-    elif "before_after" in data:
-        # Advanced review response shape
-        col2.metric("Total Findings", data.get("total_findings", 0))
-        st.write("**Summary:**", data.get("summary", ""))
-        all_findings = data.get("confirmed_issues", []) + data.get(
-            "possible_improvements", []
+    st.write("")
+    nav_col, detail_col = st.columns([1, 3])
+    with nav_col:
+        st.subheader("Files")
+        file_labels = [
+            f"{fr['file_path']} ({fr['review'].get('total_findings', 0)} issues)"
+            for fr in file_results
+        ]
+        chosen_file_lbl = st.radio(
+            "Repository Files",
+            file_labels,
+            key=f"{prefix}_file_radio",
+            label_visibility="collapsed",
         )
-        _render_findings_list(all_findings)
-        st.subheader("Improved Code")
-        st.code(data["before_after"].get("suggested_code", ""), language="python")
-    else:
-        # Hybrid review response shape
-        col2.metric("Total Findings", data.get("total_findings", 0))
-        st.write("**Summary:**", data.get("summary", ""))
-        _render_findings_list(data.get("findings", []))
-        if data.get("improved_code"):
-            st.subheader("Improved Code")
-            st.code(data["improved_code"], language="python")
+        chosen_idx = file_labels.index(chosen_file_lbl)
 
-
-def _render_github_report(data: dict[str, Any]) -> None:
-    repo = data.get("repository", {})
-    st.subheader(f"Repository: {repo.get('full_name', '')}")
-    st.write(data.get("repository_summary", ""))
-
-    c1, c2, c3 = st.columns(3)
-    c1.metric("Overall Quality Score", f"{data.get('overall_quality_score', 0)} / 100")
-    c2.metric("Files Analyzed", data.get("files_analyzed", 0))
-    c3.metric("Total Findings", data.get("total_findings", 0))
-
-    if data.get("most_problematic_files"):
-        st.write("**Most Problematic Files:**")
-        st.dataframe(data["most_problematic_files"], use_container_width=True)
-
-    for file_res in data.get("file_results", []):
-        file_path = file_res.get("file_path", "")
-        review = file_res.get("review", {})
-        with st.expander(
-            f"{file_path} — Score: {review.get('quality_score', 'N/A')}/100 | "
-            f"Findings: {review.get('total_findings', 0)}",
-            expanded=False,
-        ):
-            _render_direct_report(review)
-
-
-section = st.sidebar.radio(
-    "Navigation",
-    ["Direct Code Review", "GitHub Repository Review", "Review History"],
-)
-
-if section == "Direct Code Review":
-    st.header("Direct Code Review")
-    mode = st.selectbox(
-        "Review Mode",
-        ["Hybrid Review", "AI-only Review", "Advanced Review"],
+    selected_fr = file_results[chosen_idx]
+    review_data = selected_fr["review"]
+    jump_key = f"{prefix}_jump_{chosen_idx}"
+    summary, findings, original_code, improved_code = normalize_report_fields(
+        review_data, default_file=selected_fr["file_path"]
     )
-    filename = st.text_input("Optional Filename", placeholder="example.py")
+
+    with detail_col:
+        sev_filter, cat_filter = render_review_summary_bar(
+            review_data, findings, summary, key_prefix=jump_key
+        )
+        st.subheader(f"Line-by-Line Findings — {selected_fr['file_path']}")
+        render_detailed_findings(
+            findings,
+            sev_filter=sev_filter,
+            cat_filter=cat_filter,
+            default_file=selected_fr["file_path"],
+            jump_state_key=jump_key,
+        )
+
+    st.subheader(f"Before / After Code Comparison — {selected_fr['file_path']}")
+    render_side_by_side_comparison(
+        original_code=original_code,
+        improved_code=improved_code,
+        findings=findings,
+        focus_line=st.session_state.get(jump_key),
+    )
+
+
+# --- Sidebar ---
+if "nav" not in st.session_state:
+    st.session_state["nav"] = "Overview"
+
+with st.sidebar:
+    st.markdown(
+        """
+        <div class="cr-brand">
+            <svg width="26" height="26" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                <rect x="2" y="2" width="20" height="20" rx="6" fill="#161b22" stroke="#2f81f7" stroke-width="1.6"/>
+                <path d="M9 8.5L5.5 12L9 15.5M15 8.5L18.5 12L15 15.5M13 7.5L11 16.5" stroke="#f0f6fc" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+            <span class="cr-brand-name">CodeReviewer AI</span>
+            <span class="cr-brand-tag">v1.0</span>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+    nav_keys = list(NAV_OPTIONS.keys())
+    selected_label = st.radio(
+        "Navigation",
+        [NAV_OPTIONS[k] for k in nav_keys],
+        index=nav_keys.index(st.session_state["nav"]),
+        label_visibility="collapsed",
+    )
+    chosen_key = next(k for k, v in NAV_OPTIONS.items() if v == selected_label)
+    if chosen_key != st.session_state["nav"]:
+        st.session_state["nav"] = chosen_key
+        st.rerun()
+
+page = st.session_state["nav"]
+health_resp = _api_request("GET", "/health", silent=True)
+backend_ok = isinstance(health_resp, dict) and health_resp.get("status") == "ok"
+render_top_navbar(page, backend_ok=backend_ok)
+
+# --- 1. Overview Dashboard ---
+if page == "Overview":
+    st.markdown(
+        """
+        <div class="cr-hero">
+            <h2>Developer Code Intelligence Workspace</h2>
+            <p>Combine deterministic AST, Pylint, and Bandit static analysis with line-by-line AI verification — without executing your code.</p>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+    if st.button("Start New Review", type="primary"):
+        _navigate("Direct Code Review")
+
+    history_data = _api_request("GET", "/api/v1/history")
+    history_items = history_data if isinstance(history_data, list) else []
+
+    total_reviews = len(history_items)
+    total_issues = sum(int(i.get("total_findings", 0) or 0) for i in history_items)
+    critical_issues = sum(int(i.get("critical_issues", 0) or 0) for i in history_items)
+    scores = [
+        float(i["quality_score"])
+        for i in history_items
+        if i.get("quality_score") is not None
+    ]
+    avg_score = f"{round(sum(scores) / len(scores), 1)} / 100" if scores else "—"
+
+    m1, m2, m3, m4 = st.columns(4)
+    metrics = [
+        (m1, "Total Code Reviews", str(total_reviews), "#f0f6fc"),
+        (m2, "Total Issues Detected", str(total_issues), "#ffa657"),
+        (m3, "Critical Issues", str(critical_issues), "#ff7b72"),
+        (m4, "Average Code Quality Score", avg_score, "#7ee787"),
+    ]
+    for col, label, val, color in metrics:
+        with col:
+            st.markdown(
+                f'<div class="cr-card"><div class="cr-metric-label">{label}</div>'
+                f'<div class="cr-metric-value" style="color:{color};">{val}</div></div>',
+                unsafe_allow_html=True,
+            )
+
+    st.write("")
+    qa1, qa2 = st.columns(2)
+    with qa1:
+        st.markdown(
+            '<div class="cr-card">'
+            '<div style="font-size:1rem;font-weight:600;color:#f0f6fc;margin-bottom:4px;">Direct Code Review</div>'
+            '<div style="font-size:0.86rem;color:#8b949e;margin-bottom:10px;">Open the IDE workspace for line-by-line inspection and Before/After diff comparison.</div>'
+            "</div>",
+            unsafe_allow_html=True,
+        )
+        if st.button("Open Direct Code Review", use_container_width=True, type="primary"):
+            _navigate("Direct Code Review")
+    with qa2:
+        st.markdown(
+            '<div class="cr-card">'
+            '<div style="font-size:1rem;font-weight:600;color:#f0f6fc;margin-bottom:4px;">GitHub Repository Review</div>'
+            '<div style="font-size:0.86rem;color:#8b949e;margin-bottom:10px;">Inspect public repositories, select Python files, and jump to line-level findings.</div>'
+            "</div>",
+            unsafe_allow_html=True,
+        )
+        if st.button("Open GitHub Review", use_container_width=True):
+            _navigate("GitHub Review")
+
+    st.write("")
+    col_recent, col_activity = st.columns([3, 2])
+    with col_recent:
+        st.subheader("Recent Reviews")
+        if not history_items:
+            st.info("No reviews saved yet. Start a review to populate recent history.")
+        else:
+            for item in history_items[:5]:
+                c_left, c_right = st.columns([4, 1])
+                score_str = (
+                    f"{item['quality_score']}/100"
+                    if item.get("quality_score") is not None
+                    else "—"
+                )
+                with c_left:
+                    st.markdown(
+                        f"**{item['target']}** · `{item.get('language', 'python')}` · {item['review_type']}  \n"
+                        f"<span style='color:#8b949e;font-size:0.82rem;'>Score: {score_str} · "
+                        f"Issues: {item.get('total_findings', 0)} · "
+                        f"{item['created_at'][:19].replace('T', ' ')} UTC</span>",
+                        unsafe_allow_html=True,
+                    )
+                with c_right:
+                    if st.button("Open", key=f"ov_open_{item['review_id']}", use_container_width=True):
+                        st.session_state["selected_history_id"] = item["review_id"]
+                        _navigate("Review History")
+                st.divider()
+
+    with col_activity:
+        st.subheader("Recent Activity")
+        if not history_items:
+            st.caption("Activity feed will appear after your first review.")
+        else:
+            for item in history_items[:5]:
+                st.markdown(
+                    f'<div class="cr-card" style="padding:10px 14px;margin-bottom:8px;">'
+                    f'<div style="font-size:0.84rem;color:#f0f6fc;">Reviewed <b>{item["target"]}</b></div>'
+                    f'<div style="font-size:0.78rem;color:#8b949e;">{item["review_type"]} · '
+                    f'{item.get("total_findings", 0)} finding(s) · {item["created_at"][:10]}</div>'
+                    f"</div>",
+                    unsafe_allow_html=True,
+                )
+
+# --- 2. Direct Code Review Workspace ---
+elif page == "Direct Code Review":
+    c_mode, c_file, c_lang = st.columns([2, 2, 1])
+    with c_mode:
+        mode = st.selectbox(
+            "Review Engine",
+            ["Hybrid Review", "AI-only Review", "Advanced Review"],
+        )
+    with c_file:
+        filename = st.text_input("File Name", value="main.py")
+    with c_lang:
+        st.text_input("Language", value="Python", disabled=True)
+
+    st.markdown(
+        f'<div class="cr-ide-header"><span>⟨/⟩ {filename or "snippet.py"}</span>'
+        f"<span>Python · Never Executed</span></div>",
+        unsafe_allow_html=True,
+    )
     code_input = st.text_area(
         "Python Source Code",
         height=260,
-        placeholder="Paste Python code here...",
+        placeholder="Paste Python source code here...",
+        label_visibility="collapsed",
     )
 
-    if st.button("Submit for Review", type="primary"):
+    if code_input.strip():
+        with st.expander("Line-Numbered Syntax Preview", expanded=False):
+            render_code_viewer(code_input, filename=filename or "snippet.py")
+
+    if st.button("Review Code", type="primary"):
         if not code_input.strip():
-            st.warning("Please enter Python source code before submitting.")
+            st.warning("Please enter Python source code before reviewing.")
         else:
             endpoint_map = {
                 "Hybrid Review": "/api/v1/hybrid-review",
@@ -160,27 +381,41 @@ if section == "Direct Code Review":
             payload: dict[str, Any] = {
                 "code": code_input,
                 "language": "python",
+                "filename": (filename.strip() or "snippet.py"),
             }
-            if filename.strip():
-                payload["filename"] = filename.strip()
-
-            with st.spinner("Analyzing Python code..."):
+            with st.spinner("Running static analysis and AI line-by-line review..."):
                 result = _api_request("POST", endpoint_map[mode], payload)
             if isinstance(result, dict):
-                _render_direct_report(result)
+                st.session_state["direct_review_result"] = result
+                st.session_state["direct_review_file"] = payload["filename"]
+                st.session_state.pop("direct_jump_line", None)
 
-elif section == "GitHub Repository Review":
-    st.header("GitHub Repository Review")
-    repo_url = st.text_input(
-        "Public GitHub Repository URL",
-        placeholder="https://github.com/owner/repo",
-    )
+    saved_direct = st.session_state.get("direct_review_result")
+    if isinstance(saved_direct, dict):
+        st.divider()
+        _render_full_review_report(
+            saved_direct,
+            default_file=st.session_state.get("direct_review_file", "snippet.py"),
+            jump_key="direct_jump_line",
+        )
 
-    if st.button("Fetch Repository Files"):
+# --- 3. GitHub Repository Review ---
+elif page == "GitHub Review":
+    c_url, c_btn = st.columns([4, 1])
+    with c_url:
+        repo_url = st.text_input(
+            "Public GitHub Repository URL",
+            placeholder="https://github.com/owner/repo",
+            label_visibility="collapsed",
+        )
+    with c_btn:
+        fetch_clicked = st.button("Fetch Files", use_container_width=True)
+
+    if fetch_clicked:
         if not repo_url.strip():
-            st.warning("Please enter a GitHub repository URL.")
+            st.warning("Please enter a public GitHub repository URL.")
         else:
-            with st.spinner("Fetching repository file tree..."):
+            with st.spinner("Fetching repository metadata and Python file tree..."):
                 files_resp = _api_request(
                     "POST",
                     "/api/v1/github-review/files",
@@ -189,26 +424,30 @@ elif section == "GitHub Repository Review":
             if isinstance(files_resp, dict):
                 st.session_state["gh_files_data"] = files_resp
                 st.session_state["gh_repo_url"] = repo_url.strip()
+                st.session_state.pop("gh_review_result", None)
 
-    gh_data = st.session_state.get("gh_files_data")
-    if isinstance(gh_data, dict):
-        supported = gh_data.get("supported_files", [])
-        max_sel = gh_data.get("max_selectable_files", 10)
-        st.info(
-            f"Found {len(supported)} supported Python file(s). "
-            f"Select up to {max_sel} file(s) to review."
+    gh_files = st.session_state.get("gh_files_data")
+    if isinstance(gh_files, dict):
+        repo_meta = gh_files.get("repository", {})
+        supported = gh_files.get("supported_files", [])
+        max_sel = gh_files.get("max_selectable_files", 10)
+        st.markdown(
+            f'<div class="cr-card" style="margin-bottom:12px;">'
+            f'<b>{repo_meta.get("full_name", "")}</b> · Branch: <code>{repo_meta.get("default_branch", "main")}</code> · '
+            f'{len(supported)} supported Python file(s) (max {max_sel} per run)'
+            f"</div>",
+            unsafe_allow_html=True,
         )
         selected = st.multiselect(
-            "Select Python Files",
+            "Select Python Files to Review",
             options=supported,
             default=supported[:max_sel],
         )
-
         if st.button("Start Repository Review", type="primary"):
             if not selected:
-                st.warning("Please select at least one Python file.")
+                st.warning("Select at least one Python file.")
             else:
-                with st.spinner("Running repository code review..."):
+                with st.spinner("Reviewing selected repository files..."):
                     repo_resp = _api_request(
                         "POST",
                         "/api/v1/github-review",
@@ -218,27 +457,63 @@ elif section == "GitHub Repository Review":
                         },
                     )
                 if isinstance(repo_resp, dict):
-                    _render_github_report(repo_resp)
+                    st.session_state["gh_review_result"] = repo_resp
+                    st.session_state.pop("gh_jump_line", None)
 
-elif section == "Review History":
-    st.header("Review History")
+    gh_result = st.session_state.get("gh_review_result")
+    if isinstance(gh_result, dict):
+        st.divider()
+        _render_github_report_view(gh_result, prefix="gh_live")
+
+# --- 4. Review History ---
+elif page == "Review History":
     history_items = _api_request("GET", "/api/v1/history")
     if isinstance(history_items, list):
         if not history_items:
-            st.info("No saved reviews yet. Run a direct or GitHub review first.")
+            st.info("No saved reviews yet.")
         else:
-            st.dataframe(history_items, use_container_width=True)
-            options = {
-                f"{item['created_at'][:19]} | {item['review_type']} | {item['target']} (Score: {item.get('quality_score')})": item["review_id"]
+            search_q = st.text_input(
+                "Search History",
+                placeholder="Filter by file name, repository, or review type...",
+            ).strip().lower()
+            filtered_items = [
+                item
                 for item in history_items
-            }
-            chosen_label = st.selectbox("Select Saved Review", list(options.keys()))
-            if st.button("Open Report", type="primary"):
-                review_id = options[chosen_label]
-                entry = _api_request("GET", f"/api/v1/history/{review_id}")
-                if isinstance(entry, dict):
-                    report = entry.get("report", {})
-                    if entry.get("review_type") == "GitHub Repository":
-                        _render_github_report(report)
+                if not search_q
+                or search_q in item["target"].lower()
+                or search_q in item["review_type"].lower()
+            ]
+            if not filtered_items:
+                st.warning("No saved reviews match your search.")
+            else:
+                options = {
+                    f"{item['created_at'][:19].replace('T', ' ')} | {item['review_type']} | {item['target']} (Score: {item.get('quality_score', '—')})": item["review_id"]
+                    for item in filtered_items
+                }
+                labels = list(options.keys())
+                default_idx = 0
+                preselected = st.session_state.pop("selected_history_id", None)
+                if preselected:
+                    for idx, lbl in enumerate(labels):
+                        if options[lbl] == preselected:
+                            default_idx = idx
+                            break
+
+                chosen_label = st.selectbox("Select Saved Review", labels, index=default_idx)
+                if st.button("Open Report", type="primary") or preselected is not None:
+                    entry = _api_request("GET", f"/api/v1/history/{options[chosen_label]}")
+                    if isinstance(entry, dict):
+                        st.session_state["opened_history_entry"] = entry
+
+                opened_entry = st.session_state.get("opened_history_entry")
+                if isinstance(opened_entry, dict):
+                    st.divider()
+                    report = opened_entry.get("report", {})
+                    if opened_entry.get("review_type") == "GitHub Repository":
+                        _render_github_report_view(report, prefix="hist_gh")
                     else:
-                        _render_direct_report(report)
+                        _render_full_review_report(
+                            report,
+                            default_file=opened_entry.get("target", "snippet.py"),
+                            jump_key="hist_direct_jump",
+                        )

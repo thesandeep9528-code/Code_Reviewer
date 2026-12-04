@@ -124,6 +124,8 @@ class AdvancedReviewService:
         merged_findings = self._merger._merge_findings(
             static_findings=combined_static,
             ai_output=hybrid_ai_adapter,
+            code=request.code,
+            filename=request.filename,
         )
 
         confirmed_issues = [f for f in merged_findings if f.confirmed]

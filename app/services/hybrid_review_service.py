@@ -19,6 +19,7 @@ from app.schemas.hybrid_review import (
 )
 from app.schemas.review import IssueSeverity
 from app.schemas.static_analysis import StaticAnalysisRequest, StaticFinding
+from app.services.finding_enrichment import validate_and_extract_snippet
 from app.services.hybrid_llm_client import HybridLLMProtocol
 from app.services.scoring import compute_quality_score
 from app.services.static_analysis_service import StaticAnalysisService
@@ -116,6 +117,8 @@ class HybridReviewService:
         merged_findings = self._merge_findings(
             static_findings=static_result.findings,
             ai_output=ai_output,
+            code=request.code,
+            filename=request.filename,
         )
 
         quality_score, score_breakdown = compute_quality_score(merged_findings)
@@ -142,6 +145,7 @@ class HybridReviewService:
             findings_by_severity=by_severity,
             findings_by_category=by_category,
             improved_code=improved_code,
+            original_code=request.code,
             analysis_limitations=limitations,
         )
 
@@ -149,6 +153,8 @@ class HybridReviewService:
         self,
         static_findings: list[StaticFinding],
         ai_output: HybridAIOutput | None,
+        code: str | None = None,
+        filename: str | None = None,
     ) -> list[HybridFinding]:
         """Combine static findings (never discarded) with deduplicated AI findings."""
         assessments = (
@@ -189,10 +195,14 @@ class HybridReviewService:
                         tool=sf.tool,
                         category=sf.category,
                         severity=sf.severity,
+                        file_name=filename,
                         line_number=sf.line_number,
                         error_code=sf.error_code,
                         explanation=f"{sf.description} {matched.explanation}".strip(),
+                        why_is_it_wrong=matched.why_is_it_wrong,
                         suggested_fix=matched.suggested_fix,
+                        suggested_replacement_code=matched.suggested_replacement_code,
+                        why_replacement_is_better=matched.why_replacement_is_better,
                         confirmed=True,
                         ai_verification="Confirmed",
                         disagreement_note=None,
@@ -229,15 +239,32 @@ class HybridReviewService:
                         tool="openai",
                         category=ai_item.category,
                         severity=ai_item.severity,
+                        file_name=filename,
                         line_number=ai_item.line_number,
+                        end_line_number=ai_item.end_line_number,
                         error_code=None,
                         explanation=ai_item.explanation,
+                        why_is_it_wrong=ai_item.why_is_it_wrong,
                         suggested_fix=ai_item.suggested_fix,
+                        suggested_replacement_code=ai_item.suggested_replacement_code,
+                        why_replacement_is_better=ai_item.why_replacement_is_better,
                         confirmed=False,
                         ai_verification="AI Suggestion",
                         disagreement_note=None,
                     )
                 )
+
+        if code is not None:
+            for item in consolidated:
+                line, end_line, snippet = validate_and_extract_snippet(
+                    code=code,
+                    line_number=item.line_number,
+                    end_line_number=item.end_line_number,
+                )
+                item.file_name = filename
+                item.line_number = line
+                item.end_line_number = end_line
+                item.original_code_snippet = snippet
 
         return sorted(
             consolidated,

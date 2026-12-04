@@ -77,13 +77,38 @@ class CodeIssue(BaseModel):
 
     severity: IssueSeverity
     category: IssueCategory
+    file_name: str | None = Field(
+        default=None,
+        description="File name associated with the reviewed code, if provided.",
+    )
     line_number: int | None = Field(
         default=None,
         ge=1,
-        description="1-based line number where the issue occurs, if identifiable.",
+        description="1-based start line number where the issue occurs, if identifiable.",
+    )
+    end_line_number: int | None = Field(
+        default=None,
+        ge=1,
+        description="1-based end line number for multi-line issues, if applicable.",
+    )
+    original_code_snippet: str | None = Field(
+        default=None,
+        description="Exact problematic source lines extracted from submitted code.",
     )
     explanation: str = Field(..., min_length=1)
+    why_is_it_wrong: str | None = Field(
+        default=None,
+        description="Technical reason explaining why this pattern is problematic.",
+    )
     suggested_fix: str = Field(..., min_length=1)
+    suggested_replacement_code: str | None = Field(
+        default=None,
+        description="Exact suggested replacement code for the affected lines, if applicable.",
+    )
+    why_replacement_is_better: str | None = Field(
+        default=None,
+        description="Explanation of why the suggested replacement improves the code.",
+    )
 
     @field_validator("explanation", "suggested_fix")
     @classmethod
@@ -107,6 +132,10 @@ class CodeReviewResponse(BaseModel):
     )
     issues: list[CodeIssue] = Field(default_factory=list)
     improved_code: str = Field(..., min_length=1)
+    original_code: str | None = Field(
+        default=None,
+        description="Original submitted source code for side-by-side comparison.",
+    )
 
     @field_validator("summary", "improved_code")
     @classmethod

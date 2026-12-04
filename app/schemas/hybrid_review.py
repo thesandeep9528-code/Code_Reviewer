@@ -55,9 +55,13 @@ class AIStaticAssessment(BaseModel):
 
     error_code: str = Field(..., min_length=1)
     line_number: int | None = Field(default=None, ge=1)
+    end_line_number: int | None = Field(default=None, ge=1)
     is_relevant: bool = True
     explanation: str = Field(..., min_length=1)
+    why_is_it_wrong: str | None = None
     suggested_fix: str = Field(..., min_length=1)
+    suggested_replacement_code: str | None = None
+    why_replacement_is_better: str | None = None
     disagreement_note: str | None = None
 
 
@@ -67,8 +71,12 @@ class AIAdditionalFinding(BaseModel):
     severity: IssueSeverity
     category: str = Field(..., min_length=1)
     line_number: int | None = Field(default=None, ge=1)
+    end_line_number: int | None = Field(default=None, ge=1)
     explanation: str = Field(..., min_length=1)
+    why_is_it_wrong: str | None = None
     suggested_fix: str = Field(..., min_length=1)
+    suggested_replacement_code: str | None = None
+    why_replacement_is_better: str | None = None
 
 
 class HybridAIOutput(BaseModel):
@@ -96,10 +104,16 @@ class HybridFinding(BaseModel):
     tool: str = Field(..., min_length=1)
     category: str = Field(..., min_length=1)
     severity: IssueSeverity
+    file_name: str | None = None
     line_number: int | None = Field(default=None, ge=1)
+    end_line_number: int | None = Field(default=None, ge=1)
+    original_code_snippet: str | None = None
     error_code: str | None = None
     explanation: str = Field(..., min_length=1)
+    why_is_it_wrong: str | None = None
     suggested_fix: str = Field(..., min_length=1)
+    suggested_replacement_code: str | None = None
+    why_replacement_is_better: str | None = None
     confirmed: bool
     ai_verification: Literal[
         "Confirmed", "Disputed", "Not Assessed", "AI Suggestion"
@@ -134,4 +148,5 @@ class HybridReviewResponse(BaseModel):
         default_factory=dict
     )
     improved_code: str
+    original_code: str | None = None
     analysis_limitations: list[str] = Field(default_factory=list)

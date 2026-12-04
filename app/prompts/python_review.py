@@ -28,8 +28,12 @@ Return ONLY a valid JSON object matching this exact structure:
       "severity": "Critical" | "High" | "Medium" | "Low",
       "category": "Logical Bug" | "Runtime Error" | "Edge Case" | "Code Quality" | "Readability" | "Performance" | "Security",
       "line_number": <integer >= 1 or null>,
-      "explanation": "Clear explanation of the issue and its impact.",
-      "suggested_fix": "Specific recommendation on how to fix the issue."
+      "end_line_number": <integer >= line_number or null>,
+      "explanation": "What is wrong with this line or block.",
+      "why_is_it_wrong": "Technical reason why this pattern causes bugs, risks, or quality issues.",
+      "suggested_fix": "Specific recommendation on what should be changed.",
+      "suggested_replacement_code": "Exact replacement code for those lines, or null if no direct line replacement applies.",
+      "why_replacement_is_better": "Why the suggested replacement is safer, faster, or cleaner."
     }
   ],
   "improved_code": "Full improved Python code as a string."

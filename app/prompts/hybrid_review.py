@@ -23,9 +23,13 @@ Return ONLY a valid JSON object matching this exact schema:
     {
       "error_code": "exact error_code from input static findings",
       "line_number": <integer >= 1 or null>,
+      "end_line_number": <integer >= line_number or null>,
       "is_relevant": true | false,
-      "explanation": "Technical implication of the static finding.",
-      "suggested_fix": "Practical fix for the issue.",
+      "explanation": "What is wrong and its technical implication.",
+      "why_is_it_wrong": "Why this pattern is problematic in context.",
+      "suggested_fix": "What should be changed.",
+      "suggested_replacement_code": "Exact replacement code for those lines, or null if not applicable.",
+      "why_replacement_is_better": "Why the replacement improves correctness, security, or quality.",
       "disagreement_note": "Required if is_relevant is false, else null."
     }
   ],
@@ -34,8 +38,12 @@ Return ONLY a valid JSON object matching this exact schema:
       "severity": "Critical" | "High" | "Medium" | "Low",
       "category": "Logical Bug" | "Runtime Error" | "Edge Case" | "Code Quality" | "Readability" | "Performance" | "Security",
       "line_number": <integer >= 1 or null>,
-      "explanation": "Clear explanation of the additional issue.",
-      "suggested_fix": "Practical fix."
+      "end_line_number": <integer >= line_number or null>,
+      "explanation": "What is wrong with this line or block.",
+      "why_is_it_wrong": "Technical reason why this is wrong.",
+      "suggested_fix": "What should be changed.",
+      "suggested_replacement_code": "Exact replacement code for those lines, or null if not applicable.",
+      "why_replacement_is_better": "Why the suggested code is better."
     }
   ],
   "improved_code": "Full improved Python code as a string."

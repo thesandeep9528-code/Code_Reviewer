@@ -23,9 +23,13 @@ Return ONLY a valid JSON object matching this exact schema:
     {
       "error_code": "exact error_code from input static findings",
       "line_number": <integer >= 1 or null>,
+      "end_line_number": <integer >= line_number or null>,
       "is_relevant": true | false,
-      "explanation": "Technical implication.",
-      "suggested_fix": "Practical fix.",
+      "explanation": "What is wrong and its technical implication.",
+      "why_is_it_wrong": "Why this pattern is problematic.",
+      "suggested_fix": "What should be changed.",
+      "suggested_replacement_code": "Exact replacement code, or null if not applicable.",
+      "why_replacement_is_better": "Why the replacement is better.",
       "disagreement_note": "Required if is_relevant is false, else null."
     }
   ],
@@ -34,8 +38,12 @@ Return ONLY a valid JSON object matching this exact schema:
       "severity": "Critical" | "High" | "Medium" | "Low",
       "category": "Performance" | "Code Duplication" | "Edge Case" | "Logical Bug" | "Runtime Error" | "Code Quality" | "Readability" | "Security",
       "line_number": <integer >= 1 or null>,
-      "explanation": "Clear explanation.",
-      "suggested_fix": "Practical fix."
+      "end_line_number": <integer >= line_number or null>,
+      "explanation": "What is wrong.",
+      "why_is_it_wrong": "Why it is wrong.",
+      "suggested_fix": "What should be changed.",
+      "suggested_replacement_code": "Exact replacement code, or null if not applicable.",
+      "why_replacement_is_better": "Why the replacement is better."
     }
   ],
   "complexity_insights": [

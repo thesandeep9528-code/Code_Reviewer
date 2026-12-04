@@ -19,9 +19,26 @@ def _b64(text: str) -> str:
 
 
 def test_streamlit_frontend_compiles_cleanly() -> None:
-    """Verify frontend/app.py and evaluation/dashboard.py have valid syntax."""
+    """Verify frontend/app.py, frontend/components.py, and evaluation/dashboard.py compile cleanly."""
     py_compile.compile("frontend/app.py", doraise=True)
+    py_compile.compile("frontend/components.py", doraise=True)
     py_compile.compile("evaluation/dashboard.py", doraise=True)
+
+
+def test_validate_and_extract_snippet_bounds() -> None:
+    """Line validation clears out-of-bounds lines and extracts exact snippets."""
+    from app.services.finding_enrichment import validate_and_extract_snippet
+
+    code = "a = 1\nb = 2\nc = 3\n"
+    line, end_line, snippet = validate_and_extract_snippet(
+        code=code, line_number=2, end_line_number=3
+    )
+    assert (line, end_line, snippet) == (2, 3, "b = 2\nc = 3")
+
+    bad_line, bad_end, bad_snip = validate_and_extract_snippet(
+        code=code, line_number=99
+    )
+    assert (bad_line, bad_end, bad_snip) == (None, None, None)
 
 
 async def test_direct_review_saves_to_history_and_can_be_reopened(
