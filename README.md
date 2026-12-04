@@ -19,6 +19,7 @@
 ## Table of Contents
 
 - [Key Features](#key-features)
+- [Tech Stack](#tech-stack)
 - [End-to-End Working Workflow](#end-to-end-working-workflow)
 - [Project Structure](#project-structure)
 - [Engineering Decisions & Problem Solving](#engineering-decisions--problem-solving)
@@ -41,6 +42,25 @@
 | **GitHub Repo Review & Push** | Fetches public repository trees via GitHub REST API, filters out `.venv`, `node_modules`, `.git`, caches, binaries, and large generated files, reviews selected source files concurrently, and lets users explicitly commit & push suggested fixes back to GitHub. |
 | **Review History** | Persists completed reviews to JSON and lets users reopen full historical reports from the UI or API. |
 | **Evaluation & Dashboard** | Curated 12-sample benchmark dataset comparing AI-only, Static-only, and Combined Hybrid on Precision, Recall, F1, Clean-Sample FPR, Latency, and Token Cost. |
+
+---
+
+## Tech Stack
+
+| Technology / Library | Category | Purpose in CodeReviewer AI |
+| :--- | :--- | :--- |
+| **Python 3.12+** | Core Language | Powers the backend services, AST/pattern analyzers, evaluation pipeline, and UI. |
+| **FastAPI & Uvicorn** | Backend & ASGI | Exposes async REST endpoints (`/review`, `/static-review`, `/hybrid-review`, `/advanced-review`, `/github-review`, `/history`) with auto-generated Swagger docs (`/docs`). |
+| **Pydantic v2 & `pydantic-settings`** | Validation & Config | Validates request payloads, enforces strict structured JSON schemas on AI outputs, and loads `.env` settings (`python-dotenv`). |
+| **Official OpenAI SDK (`AsyncOpenAI`)** | AI Engine | Executes async LLM code reviews, static finding verification, and edge-case/logic analysis in `json_object` mode. |
+| **Python `ast` & `difflib`** | Static & Diff Engine | Performs zero-execution Python AST checks (complexity, unused imports/vars, duplication, edge cases) and generates aligned Before/After diffs. |
+| **Pylint & Bandit** | Static & Security | Runs isolated subprocess checks for Python code quality/runtime issues (`Pylint`) and security vulnerabilities/hardcoded secrets (`Bandit`). |
+| **HTTPX** | HTTP Client | Powers async GitHub REST API v3 calls (fetching trees/files and committing fixes with retries) and Streamlit-to-FastAPI communication. |
+| **Streamlit** | Frontend & Dashboard | Renders the 4-section developer UI (`frontend/app.py`) and the interactive benchmark evaluation dashboard (`evaluation/dashboard.py`). |
+| **Pygments** | Syntax Highlighting | Provides `github-dark` syntax highlighting across all 8 supported languages in the code viewer and Before/After diff. |
+| **Pandas** | Data Processing | Formats benchmark comparison tables and category-wise metrics in the Streamlit evaluation dashboard. |
+| **Pytest & `pytest-asyncio`** | Testing | Runs the 56-test unit and integration suite using mocked OpenAI and GitHub `MockTransport` responses. |
+| **Docker** | Deployment | Packages the FastAPI backend and Streamlit frontend into a reproducible container (`Dockerfile`). |
 
 ---
 
@@ -179,6 +199,9 @@ code Reviewer/
 | **Isolated Subprocess Static Analysis** (`pylint_analyzer.py`, `bandit_analyzer.py`, `temp_file.py`) | Direct `pylint`/`bandit` CLI calls failed because user-site `Scripts/` was missing from Windows `PATH`, and `NamedTemporaryFile` locks files on Windows while open—blocking subprocesses from reading snippets safely without executing them. | Executed `sys.executable -m pylint` and `sys.executable -m bandit` with JSON output and 15s timeouts inside `tempfile.TemporaryDirectory`, ensuring unlocked file reads, guaranteed cleanup, and zero code execution. |
 | **Async ASGI Test Harness** (`tests/conftest.py`, `tests/test_review_api.py`) | `starlette 0.36.3`'s `TestClient(app)` crashed with `TypeError` (`app` kwarg removed in `httpx 0.28.1`), and `pytest-asyncio` `asyncio.run()` deadlocked on Windows `socketpair()` inside the restricted sandbox. | Migrated test fixtures to `httpx.AsyncClient(transport=httpx.ASGITransport(app=app))` with `pytest-asyncio` and `httpx.MockTransport`, and ran the async suite outside the restricted sandbox (`56/56` passing). |
 | **Strict Schema Validation & Deterministic Scoring** (`llm_client.py`, `advanced_review.py`, `scoring.py`) | LLM outputs varied in score consistency and could return malformed JSON/refusals, while `AdvancedAIOutput.validate_non_blank` stripped trailing newlines from `improved_code`, breaking `difflib` diff alignment and test assertions. | Enforced Pydantic validation with mapped HTTP errors (`502`/`504`/`429`), updated `validate_non_blank` to validate `value.strip()` while returning the unstripped `value`, and replaced LLM-assigned scores with deterministic `severity_weight * source_weight` scoring. |
+| **Line-Number Validation & Snippet Extraction** (`finding_enrichment.py`) | LLMs can hallucinate out-of-bounds line numbers beyond the submitted snippet length or misquote problematic lines. | Added `validate_and_extract_snippet` to verify every `line_number`/`end_line_number` against `code.splitlines()` (clearing invalid lines to `None`) and extract `original_code_snippet` directly from the source. |
+| **Legacy History Compatibility** (`frontend/components.py`, `hybrid_review_service.py`) | Reports saved before `original_code` was added to `HybridReviewResponse` showed an empty diff notice instead of the saved `improved_code`. | Persisted `original_code` on all new review responses and updated `render_side_by_side_comparison` to display the saved `improved_code` with a clear caption when `original_code` is absent. |
+| **GitHub 403 Rate-Limit vs Auth Disambiguation** (`github_client.py`) | GitHub REST API returns HTTP `403` for both permission errors and exhausted unauthenticated rate limits (`60 req/hr`). | Inspected `X-RateLimit-Remaining == "0"` and response body to map rate limits to `429`, missing/private repos to `404`/`502`, and attached `GITHUB_TOKEN` on `GET` requests when configured for `5,000 req/hr`. |
 
 ---
 
