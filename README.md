@@ -48,6 +48,12 @@
 
 ## End-to-End Working Workflow
 
+<div align="center">
+
+![CodeReviewer AI 3D End-to-End Workflow](docs/workflow-3d.jpg)
+
+</div>
+
 ### 1. Direct & Hybrid Code Review Workflow
 
 ```text
