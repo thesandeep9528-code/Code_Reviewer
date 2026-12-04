@@ -34,6 +34,11 @@ class Settings(BaseSettings):
 
     history_file_path: str = Field(default="data/review_history.json")
 
+    auth_secret_key: str = Field(default="dev-change-me-in-production-codereviewer")
+    auth_users_file_path: str = Field(default="data/users.json")
+    auth_token_expire_hours: int = Field(default=24, ge=1, le=720)
+    auth_required: bool = Field(default=False)
+
 
 @lru_cache
 def get_settings() -> Settings:

@@ -87,3 +87,24 @@ class GitHubServiceError(CodeReviewerError):
 
     status_code = 502
     error_code = "github_service_error"
+
+
+class AuthConflictError(CodeReviewerError):
+    """Raised when registering with an already existing username or email."""
+
+    status_code = 409
+    error_code = "auth_user_exists"
+
+
+class AuthInvalidCredentialsError(CodeReviewerError):
+    """Raised when login credentials are incorrect."""
+
+    status_code = 401
+    error_code = "auth_invalid_credentials"
+
+
+class AuthUnauthorizedError(CodeReviewerError):
+    """Raised when a bearer token is missing, invalid, or expired."""
+
+    status_code = 401
+    error_code = "auth_unauthorized"

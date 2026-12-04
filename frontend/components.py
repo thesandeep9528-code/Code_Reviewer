@@ -247,7 +247,9 @@ def inject_global_styles() -> None:
     )
 
 
-def render_top_navbar(page_title: str, backend_ok: bool) -> None:
+def render_top_navbar(
+    page_title: str, backend_ok: bool, username: str | None = None
+) -> None:
     """Render top navigation bar with active title, status pill, and profile area."""
     status_text = "FastAPI Online" if backend_ok else "Backend Offline"
     status_style = (
@@ -255,13 +257,14 @@ def render_top_navbar(page_title: str, backend_ok: bool) -> None:
         if backend_ok
         else 'style="background:rgba(248,81,73,0.14);border-color:rgba(248,81,73,0.4);color:#ff7b72;"'
     )
+    user_label = f"@{html.escape(username)}" if username else "Developer Workspace"
     st.markdown(
         f"""
         <div class="cr-topbar">
             <div class="cr-topbar-title">{html.escape(page_title)}</div>
             <div class="cr-topbar-meta">
                 <span class="cr-status-pill" {status_style}>● {status_text}</span>
-                <span>Python Workspace</span>
+                <span>{user_label}</span>
             </div>
         </div>
         """,

@@ -44,12 +44,17 @@ def _api_request(
 ) -> dict[str, Any] | list[Any] | None:
     """Send an HTTP request to FastAPI and surface user-friendly errors."""
     url = f"{BACKEND_URL}{path}"
+    headers: dict[str, str] = {}
+    token = st.session_state.get("auth_token")
+    if isinstance(token, str) and token:
+        headers["Authorization"] = f"Bearer {token}"
+
     try:
         with httpx.Client(timeout=REQUEST_TIMEOUT) as client:
             response = (
-                client.get(url)
+                client.get(url, headers=headers)
                 if method == "GET"
-                else client.post(url, json=payload)
+                else client.post(url, json=payload, headers=headers)
             )
     except httpx.ConnectError:
         if not silent:
@@ -294,9 +299,95 @@ def _render_github_report_view(
                     )
 
 
+def _render_auth_gate() -> None:
+    """Render clean Sign In / Create Account screen before entering the workspace."""
+    _, center_col, _ = st.columns([1, 1.4, 1])
+    with center_col:
+        st.markdown(
+            """
+            <div class="cr-hero" style="text-align:center;margin-top:2rem;">
+                <div style="display:inline-flex;align-items:center;gap:10px;margin-bottom:10px;">
+                    <svg width="30" height="30" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                        <rect x="2" y="2" width="20" height="20" rx="6" fill="#161b22" stroke="#2f81f7" stroke-width="1.6"/>
+                        <path d="M9 8.5L5.5 12L9 15.5M15 8.5L18.5 12L15 15.5M13 7.5L11 16.5" stroke="#f0f6fc" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+                    </svg>
+                    <span style="font-size:1.4rem;font-weight:700;color:#f0f6fc;">CodeReviewer AI</span>
+                </div>
+                <p>Sign in to access Direct Code Review, GitHub Repository Review, and Review History.</p>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+
+        tab_login, tab_register = st.tabs(["Sign In", "Create Account"])
+        with tab_login:
+            with st.form("login_form"):
+                identifier = st.text_input(
+                    "Username or Email", placeholder="developer@example.com"
+                )
+                password = st.text_input("Password", type="password")
+                submitted = st.form_submit_button(
+                    "Sign In", type="primary", use_container_width=True
+                )
+            if submitted:
+                if not identifier.strip() or not password:
+                    st.warning("Please enter both your username/email and password.")
+                else:
+                    resp = _api_request(
+                        "POST",
+                        "/api/v1/auth/login",
+                        {
+                            "username_or_email": identifier.strip(),
+                            "password": password,
+                        },
+                    )
+                    if isinstance(resp, dict) and resp.get("access_token"):
+                        st.session_state["auth_token"] = resp["access_token"]
+                        st.session_state["auth_user"] = resp.get("user", {})
+                        st.rerun()
+
+        with tab_register:
+            with st.form("register_form"):
+                reg_user = st.text_input("Username", placeholder="sandeep_dev")
+                reg_email = st.text_input("Email", placeholder="sandeep@example.com")
+                reg_pass = st.text_input(
+                    "Password (min 6 characters)", type="password"
+                )
+                reg_submitted = st.form_submit_button(
+                    "Create Account", type="primary", use_container_width=True
+                )
+            if reg_submitted:
+                if not reg_user.strip() or not reg_email.strip() or len(reg_pass) < 6:
+                    st.warning(
+                        "Provide a valid username, email, and password (at least 6 characters)."
+                    )
+                else:
+                    resp = _api_request(
+                        "POST",
+                        "/api/v1/auth/register",
+                        {
+                            "username": reg_user.strip(),
+                            "email": reg_email.strip(),
+                            "password": reg_pass,
+                        },
+                    )
+                    if isinstance(resp, dict) and resp.get("access_token"):
+                        st.session_state["auth_token"] = resp["access_token"]
+                        st.session_state["auth_user"] = resp.get("user", {})
+                        st.rerun()
+
+
+if not st.session_state.get("auth_token"):
+    _render_auth_gate()
+    st.stop()
+
+
 # --- Sidebar ---
 if "nav" not in st.session_state:
     st.session_state["nav"] = "Overview"
+
+auth_user = st.session_state.get("auth_user") or {}
+current_username = auth_user.get("username")
 
 with st.sidebar:
     st.markdown(
@@ -324,10 +415,19 @@ with st.sidebar:
         st.session_state["nav"] = chosen_key
         st.rerun()
 
+    st.divider()
+    if current_username:
+        st.caption(f"Signed in as **@{current_username}**")
+    if st.button("Sign Out", use_container_width=True):
+        st.session_state.pop("auth_token", None)
+        st.session_state.pop("auth_user", None)
+        st.session_state.pop("opened_history_entry", None)
+        st.rerun()
+
 page = st.session_state["nav"]
 health_resp = _api_request("GET", "/health", silent=True)
 backend_ok = isinstance(health_resp, dict) and health_resp.get("status") == "ok"
-render_top_navbar(page, backend_ok=backend_ok)
+render_top_navbar(page, backend_ok=backend_ok, username=current_username)
 
 # --- 1. Overview Dashboard ---
 if page == "Overview":

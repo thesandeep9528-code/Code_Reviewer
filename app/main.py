@@ -6,6 +6,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
 from app.api.routes.advanced_review import router as advanced_review_router
+from app.api.routes.auth import router as auth_router
 from app.api.routes.github_review import router as github_review_router
 from app.api.routes.health import router as health_router
 from app.api.routes.history import router as history_router
@@ -31,6 +32,7 @@ def create_app() -> FastAPI:
     )
 
     application.include_router(health_router)
+    application.include_router(auth_router)
     application.include_router(review_router)
     application.include_router(static_review_router)
     application.include_router(hybrid_review_router)

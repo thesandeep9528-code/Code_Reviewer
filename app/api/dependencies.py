@@ -1,10 +1,14 @@
 """FastAPI dependency providers."""
 
-from fastapi import Depends
+from fastapi import Depends, Header
 
 from app.core.config import Settings, get_settings
+from app.core.exceptions import AuthUnauthorizedError
+from app.schemas.auth import UserPublic
 from app.services.advanced_llm_client import OpenAIAdvancedReviewClient
 from app.services.advanced_review_service import AdvancedReviewService
+from app.services.auth_service import AuthService
+from app.services.auth_store import UserStore
 from app.services.github_client import GitHubClient
 from app.services.github_review_service import GitHubReviewService
 from app.services.history_store import ReviewHistoryStore
@@ -102,3 +106,31 @@ def get_history_store(
 ) -> ReviewHistoryStore:
     """Provide the JSON-backed ReviewHistoryStore."""
     return ReviewHistoryStore(file_path=settings.history_file_path)
+
+
+def get_user_store(
+    settings: Settings = Depends(get_settings),
+) -> UserStore:
+    """Provide the JSON-backed UserStore."""
+    return UserStore(file_path=settings.auth_users_file_path)
+
+
+def get_auth_service(
+    settings: Settings = Depends(get_settings),
+    user_store: UserStore = Depends(get_user_store),
+) -> AuthService:
+    """Provide AuthService for registration, login, and token verification."""
+    return AuthService(settings=settings, user_store=user_store)
+
+
+def get_current_user(
+    authorization: str | None = Header(default=None),
+    auth_service: AuthService = Depends(get_auth_service),
+) -> UserPublic:
+    """Validate Bearer token from Authorization header and return UserPublic."""
+    if not authorization or not authorization.lower().startswith("bearer "):
+        raise AuthUnauthorizedError("Missing or invalid Authorization header.")
+    token = authorization.split(" ", 1)[1].strip()
+    if not token:
+        raise AuthUnauthorizedError("Empty bearer token.")
+    return auth_service.verify_token(token)

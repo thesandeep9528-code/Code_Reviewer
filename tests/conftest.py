@@ -46,6 +46,8 @@ def test_settings(tmp_path: object) -> Settings:
         openai_max_retries=0,
         max_code_length=50000,
         history_file_path=str(tmp_path) + "/test_history.json",
+        auth_users_file_path=str(tmp_path) + "/test_users.json",
+        auth_secret_key="test-secret-key-for-pytest",
     )
 
 
