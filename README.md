@@ -48,81 +48,26 @@
 
 ## End-to-End Working Workflow
 
-<div align="center">
-
-![CodeReviewer AI 3D End-to-End Workflow](docs/workflow-3d.jpg)
-
-</div>
+> *Interactive 2D diagrams below support zoom in/out and pan left/right directly on GitHub.*
 
 ### 1. Direct & Hybrid Code Review Workflow
 
-```text
-  [1] User / Streamlit UI
-         │  POST /api/v1/hybrid-review (or /review, /advanced-review)
-         ▼
-  [2] FastAPI Route & Pydantic Validation
-         │  Checks: non-empty Python code, <= max_code_length
-         ▼
-  [3] Deterministic Static Analysis (Never Executes Code)
-         ├──► AST Analyzer      (unused imports/vars, complexity, edge cases)
-         ├──► Pylint Subprocess (code quality, style, runtime checks)
-         └──► Bandit Subprocess (security vulnerabilities, hardcoded secrets)
-         │
-         ▼
-  [4] Finding Normalizer & Deduplicator
-         │  Collapses duplicate issues across AST, Pylint, and Bandit
-         ▼
-  [5] OpenAI LLM Verification & Enrichment
-         │  Verifies static findings, explains impact, finds logical/edge bugs
-         ▼
-  [6] Merger + Deterministic Quality Scorer (0–100)
-         │  Preserves provenance (Static Analysis vs AI Analysis), never drops disputed static issues
-         ▼
-  [7] Save to Review History & Return Structured JSON Report
-```
-
-<details>
-<summary>Interactive Mermaid Flowchart (renders on GitHub)</summary>
-
 ```mermaid
 flowchart LR
-    A["User / Streamlit UI"] -->|"POST Python Code"| B["FastAPI Route & Pydantic Validation"]
-    B -->|"Non-empty, Python-only, <= max_code_length"| C["Static Analysis Service"]
+    A["1. User / Streamlit UI"] -->|"POST Python Code"| B["2. FastAPI & Pydantic Validation"]
+    B -->|"Non-empty, Python-only"| C["3. Static Analysis Engine"]
     C --> C1["AST Analyzer"]
     C --> C2["Pylint Subprocess"]
     C --> C3["Bandit Subprocess"]
-    C1 & C2 & C3 --> D["Finding Normalizer & Deduplicator"]
-    D --> E["Hybrid LLM Prompt Builder (Line-Numbered Code + Static Findings)"]
-    E -->|"AsyncOpenAI"| F["AI Verification & Edge/Logic Analysis"]
-    F --> G["Merger & Provenance Tagging (Confirmed / Disputed / AI Suggestion)"]
-    G --> H["Deterministic Quality Scorer (0-100)"]
-    H --> I["Save to Review History & Return JSON Report"]
+    C1 & C2 & C3 --> D["4. Normalizer & Deduplicator"]
+    D --> E["5. Hybrid Prompt Builder"]
+    E -->|"Line-Numbered Code + Static Findings"| F["6. OpenAI LLM Verification"]
+    F --> G["7. Merger & Provenance Tagging"]
+    G --> H["8. Deterministic Scorer (0-100)"]
+    H --> I["9. Save History & Return JSON"]
 ```
-
-</details>
 
 ### 2. GitHub Repository Review Workflow
-
-```text
-  [1] User enters public GitHub URL in Streamlit UI
-         │
-         ▼
-  [2] POST /api/v1/github-review/files
-         │  Fetches default branch + recursive tree via GitHub REST API
-         │  Ignores .venv, node_modules, .git, __pycache__, build/dist, binaries, large files
-         ▼
-  [3] User selects Python (.py) files in UI & clicks "Start Repository Review"
-         │
-         ▼
-  [4] POST /api/v1/github-review (selected_files)
-         │  Fetches each selected file's UTF-8 content -> runs Hybrid Review Engine
-         ▼
-  [5] Aggregates Repo Quality Score, Severity Distribution & Most Problematic Files
-         │  Saves report to Review History & renders file-wise findings in UI
-```
-
-<details>
-<summary>Interactive Mermaid Sequence Diagram (renders on GitHub)</summary>
 
 ```mermaid
 sequenceDiagram
@@ -145,8 +90,6 @@ sequenceDiagram
     end
     API-->>UI: Aggregated Repo Score, Severity Distribution & File Reports
 ```
-
-</details>
 
 ### 3. Safety & Execution Guarantee
 - **Zero Code Execution**: Submitted snippets and repository files are parsed strictly as text/AST or scanned in isolated temporary directories by Pylint/Bandit subprocesses. User code is **never** imported, `eval()`ed, or executed.
