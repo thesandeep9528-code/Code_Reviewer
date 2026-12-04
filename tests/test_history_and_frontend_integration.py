@@ -41,6 +41,84 @@ def test_validate_and_extract_snippet_bounds() -> None:
     assert (bad_line, bad_end, bad_snip) == (None, None, None)
 
 
+def test_before_after_multiline_and_all_languages_highlighting(
+    monkeypatch: object,
+) -> None:
+    """Before/After component preserves newlines, tabs, quotes, and highlights all 8 languages."""
+    from app.core.languages import SUPPORTED_LANGUAGES
+    from frontend.components import (
+        _highlight_code_line,
+        _normalize_multiline_code,
+        render_side_by_side_comparison,
+    )
+
+    assert _normalize_multiline_code("a = 1\\nb = 2") == "a = 1\nb = 2"
+    assert _normalize_multiline_code("print('hi\\n')\nx = 1") == "print('hi\\n')\nx = 1"
+
+    samples: dict[str, tuple[str, str]] = {
+        "python": (
+            "def avg(nums):\n\treturn sum(nums) / len(nums)\n",
+            "def avg(nums):\n    if not nums:\n        raise ValueError('empty')\n    return sum(nums) / len(nums)\n",
+        ),
+        "javascript": (
+            "function run(x) {\n\treturn eval(x);\n}\n",
+            "function run(x) {\n    return JSON.parse(x);\n}\n",
+        ),
+        "typescript": (
+            "function greet(name: string): string {\n\treturn 'hi ' + name;\n}\n",
+            "function greet(name: string): string {\n    return `hi ${name}`;\n}\n",
+        ),
+        "java": (
+            "class Main {\n\tvoid f() { System.out.println(\"hi\"); }\n}\n",
+            "class Main {\n    void f() { logger.info(\"hi\"); }\n}\n",
+        ),
+        "cpp": (
+            '#include <cstring>\nvoid f(char* s) { char b[8]; strcpy(b, s); }\n',
+            '#include <string>\nvoid f(const std::string& s) { std::string b = s; }\n',
+        ),
+        "c": (
+            '#include <stdio.h>\nvoid f(char* s) { gets(s); }\n',
+            '#include <stdio.h>\nvoid f(char* s, size_t n) { fgets(s, n, stdin); }\n',
+        ),
+        "go": (
+            'package main\nfunc f() { fmt.Println("debug") }\n',
+            'package main\nfunc f() { log.Println("ok") }\n',
+        ),
+        "rust": (
+            'fn main() {\n\tunsafe { println!("x"); }\n}\n',
+            'fn main() {\n    println!("x");\n}\n',
+        ),
+    }
+
+    assert set(samples.keys()) == set(SUPPORTED_LANGUAGES.keys())
+
+    captured: list[str] = []
+    monkeypatch.setattr(  # type: ignore[attr-defined]
+        "frontend.components.components.html",
+        lambda body, **kwargs: captured.append(body),
+    )
+
+    for lang, (orig, impr) in samples.items():
+        first_line = orig.splitlines()[0]
+        assert "span" in _highlight_code_line(first_line, lang)
+
+        captured.clear()
+        render_side_by_side_comparison(
+            original_code=orig,
+            improved_code=impr,
+            findings=[{"severity": "High", "line_number": 2}],
+            focus_line=2,
+            language=lang,
+        )
+        assert len(captured) == 1
+        assert "onclick=" not in captured[0]
+        assert 'id="cr-copy-payload"' in captured[0]
+        assert f"({lang})" in captured[0]
+        assert "rgba(248, 81, 73, 0.28)" in captured[0]
+        assert "rgba(46, 160, 67, 0.28)" in captured[0]
+        assert 'id="orig-line-2"' in captured[0]
+
+
 async def test_direct_review_saves_to_history_and_can_be_reopened(
     api_client: httpx.AsyncClient, mock_openai_sdk: MagicMock
 ) -> None:

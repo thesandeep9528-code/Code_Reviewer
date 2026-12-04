@@ -4,16 +4,17 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator
 
+from app.core.languages import normalize_language
 from app.schemas.review import IssueSeverity
 
 
 class StaticAnalysisRequest(BaseModel):
     """Input payload for deterministic static code analysis."""
 
-    code: str = Field(..., description="Python source code to analyze.")
+    code: str = Field(..., description="Source code to analyze.")
     language: str = Field(
         default="python",
-        description="Programming language. Only 'python' is supported.",
+        description="Programming language of the submitted code.",
     )
     filename: str | None = Field(
         default=None,
@@ -31,14 +32,9 @@ class StaticAnalysisRequest(BaseModel):
 
     @field_validator("language")
     @classmethod
-    def validate_python_only(cls, value: str) -> str:
-        """Enforce Python-only support."""
-        normalized = value.strip().lower()
-        if normalized != "python":
-            raise ValueError(
-                f"Unsupported language '{value}'. Only 'python' is supported."
-            )
-        return normalized
+    def validate_supported_language(cls, value: str) -> str:
+        """Normalize and validate supported programming language."""
+        return normalize_language(value)
 
     @field_validator("filename")
     @classmethod

@@ -50,15 +50,16 @@ def format_code_with_line_numbers(code: str) -> str:
 
 
 def build_python_review_user_prompt(
-    code: str, filename: str | None = None
+    code: str, filename: str | None = None, language: str = "python"
 ) -> str:
     """Build the user prompt containing optional filename metadata and numbered code."""
     numbered_code = format_code_with_line_numbers(code)
-    header = "Review the following Python code"
+    lang_label = language.capitalize() if language != "cpp" else "C++"
+    header = f"Review the following {lang_label} code"
     if filename:
         header += f" (filename: {filename})"
     return (
         f"{header}.\n"
         "Line numbers are shown on the left for reference; do not include line numbers in improved_code.\n\n"
-        f"```python\n{numbered_code}\n```"
+        f"```{language}\n{numbered_code}\n```"
     )

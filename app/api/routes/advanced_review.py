@@ -33,7 +33,8 @@ async def advanced_review_code(
     result = await service.review_code(payload)
     history_store.save(
         review_type="Advanced Review",
-        target=payload.filename or "direct_snippet.py",
+        target=payload.filename or "direct_snippet",
+        language=payload.language,
         quality_score=result.quality_score,
         total_findings=result.total_findings,
         report=result.model_dump(),

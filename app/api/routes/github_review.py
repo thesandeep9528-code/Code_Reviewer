@@ -4,6 +4,8 @@ from fastapi import APIRouter, Depends, status
 
 from app.api.dependencies import get_github_review_service, get_history_store
 from app.schemas.github_review import (
+    GitHubCommitRequest,
+    GitHubCommitResponse,
     GitHubFilesRequest,
     GitHubFilesResponse,
     GitHubReviewRequest,
@@ -55,3 +57,17 @@ async def github_review_repository(
         report=result.model_dump(),
     )
     return result
+
+
+@router.post(
+    "/github-review/commit",
+    response_model=GitHubCommitResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Commit and push corrected code to a GitHub repository",
+)
+async def github_commit_fix(
+    payload: GitHubCommitRequest,
+    service: GitHubReviewService = Depends(get_github_review_service),
+) -> GitHubCommitResponse:
+    """Commit and push suggested fixes to the target GitHub repository."""
+    return await service.commit_file_fix(payload)

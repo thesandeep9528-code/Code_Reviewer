@@ -1,5 +1,6 @@
 """GitHub REST API client for fetching public repository metadata and files."""
 
+import asyncio
 import base64
 import logging
 from urllib.parse import quote
@@ -105,30 +106,132 @@ class GitHubClient:
             raise GitHubServiceError(f"File '{file_path}' appears to be binary.")
         return raw_content
 
+    async def update_file_content(
+        self,
+        *,
+        owner: str,
+        repo: str,
+        branch: str,
+        file_path: str,
+        updated_content: str,
+        commit_message: str,
+        token: str,
+    ) -> tuple[str, str]:
+        """Commit and push updated file content via GitHub Contents API.
+
+        Returns (commit_sha, commit_url). Never logs the token.
+        """
+        encoded_path = quote(file_path, safe="/")
+        encoded_branch = quote(branch, safe="")
+        base = self._settings.github_api_base_url.rstrip("/")
+        get_url = f"{base}/repos/{owner}/{repo}/contents/{encoded_path}?ref={encoded_branch}"
+        put_url = f"{base}/repos/{owner}/{repo}/contents/{encoded_path}"
+
+        auth_headers = {
+            "Accept": "application/vnd.github+json",
+            "User-Agent": "CodeReviewer-AI",
+            "Authorization": f"Bearer {token}",
+        }
+
+        current = await self._request_json(
+            "GET", get_url, headers=auth_headers, context=f"file {file_path}"
+        )
+        file_sha = current.get("sha")
+        if not isinstance(file_sha, str) or not file_sha:
+            raise GitHubServiceError(
+                f"Could not resolve current blob SHA for '{file_path}'."
+            )
+
+        encoded_content = base64.b64encode(
+            updated_content.encode("utf-8")
+        ).decode("ascii")
+        payload = {
+            "message": commit_message,
+            "content": encoded_content,
+            "sha": file_sha,
+            "branch": branch,
+        }
+        result = await self._request_json(
+            "PUT",
+            put_url,
+            headers=auth_headers,
+            json_body=payload,
+            context=f"commit {file_path}",
+        )
+        commit_obj = result.get("commit")
+        if not isinstance(commit_obj, dict):
+            raise GitHubServiceError("GitHub did not return commit metadata.")
+        commit_sha = str(commit_obj.get("sha") or "")
+        commit_url = str(
+            commit_obj.get("html_url")
+            or f"https://github.com/{owner}/{repo}/commit/{commit_sha}"
+        )
+        return commit_sha, commit_url
+
     async def _get_json(self, url: str, *, context: str) -> dict[str, object]:
-        """Execute a GET request against GitHub API with consistent error mapping."""
         headers = {
             "Accept": "application/vnd.github+json",
             "User-Agent": "CodeReviewer-AI",
         }
-        try:
-            if self._http_client is not None:
-                response = await self._http_client.get(url, headers=headers)
-            else:
-                async with httpx.AsyncClient(
-                    timeout=self._settings.github_timeout_seconds
-                ) as client:
-                    response = await client.get(url, headers=headers)
-        except httpx.TimeoutException as exc:
-            logger.warning("GitHub API request timed out (%s): %s", context, exc)
-            raise GitHubServiceError(
-                f"GitHub API timed out while fetching {context}."
-            ) from exc
-        except httpx.HTTPError as exc:
-            logger.warning("GitHub API network error (%s): %s", context, exc)
-            raise GitHubServiceError(
-                f"Failed to communicate with GitHub while fetching {context}."
-            ) from exc
+        token = (self._settings.github_token or "").strip()
+        if token:
+            headers["Authorization"] = f"Bearer {token}"
+        return await self._request_json("GET", url, headers=headers, context=context)
+
+    async def _request_json(
+        self,
+        method: str,
+        url: str,
+        *,
+        headers: dict[str, str],
+        context: str,
+        json_body: dict[str, object] | None = None,
+    ) -> dict[str, object]:
+        """Execute an HTTP request against GitHub API with retry and error mapping."""
+        max_attempts = 3 if method == "GET" else 1
+        response: httpx.Response | None = None
+
+        for attempt in range(1, max_attempts + 1):
+            try:
+                if self._http_client is not None:
+                    response = await self._http_client.request(
+                        method, url, headers=headers, json=json_body
+                    )
+                else:
+                    async with httpx.AsyncClient(
+                        timeout=self._settings.github_timeout_seconds
+                    ) as client:
+                        response = await client.request(
+                            method, url, headers=headers, json=json_body
+                        )
+                break
+            except httpx.TimeoutException as exc:
+                logger.warning(
+                    "GitHub API request timed out (%s, attempt %d/%d): %s",
+                    context,
+                    attempt,
+                    max_attempts,
+                    exc,
+                )
+                if attempt == max_attempts:
+                    raise GitHubServiceError(
+                        f"GitHub API timed out while fetching {context}."
+                    ) from exc
+            except httpx.HTTPError as exc:
+                logger.warning(
+                    "GitHub API network error (%s, attempt %d/%d): %s",
+                    context,
+                    attempt,
+                    max_attempts,
+                    exc,
+                )
+                if attempt == max_attempts:
+                    raise GitHubServiceError(
+                        f"Failed to communicate with GitHub while fetching {context}."
+                    ) from exc
+            await asyncio.sleep(0.5 * attempt)
+
+        assert response is not None
 
         self._check_response_errors(response, context=context)
 

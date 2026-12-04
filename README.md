@@ -2,15 +2,15 @@
 
 # CodeReviewer AI
 
-**Hybrid AI + Deterministic Static Analysis Platform for Python Code & GitHub Repositories**
+**Hybrid AI + Deterministic Static Analysis Platform for Multi-Language Code & GitHub Repositories**
 
 [![Python](https://img.shields.io/badge/Python-3.12%2B-3776AB?logo=python&logoColor=white)](#)
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.110%2B-009688?logo=fastapi&logoColor=white)](#)
 [![OpenAI](https://img.shields.io/badge/OpenAI-SDK-412991?logo=openai&logoColor=white)](#)
 [![Streamlit](https://img.shields.io/badge/Streamlit-UI-FF4B4B?logo=streamlit&logoColor=white)](#)
-[![Tests](https://img.shields.io/badge/Pytest-50%20Passed-2EA44F)](#)
+[![Tests](https://img.shields.io/badge/Pytest-56%20Passed-2EA44F)](#)
 
-*Combines **Pylint**, **Bandit**, and **Python AST** with **OpenAI LLM** verification to deliver explainable, line-accurate, and deterministically scored code reviews — without ever executing submitted code.*
+*Combines **Pylint**, **Bandit**, **Python AST**, and **Multi-Language Static Pattern Analysis** (`Python`, `JavaScript`, `TypeScript`, `Java`, `C++`, `C`, `Go`, `Rust`) with **OpenAI LLM** verification to deliver line-accurate, deterministically scored code reviews and side-by-side Before/After diffs — without ever executing submitted code.*
 
 </div>
 
@@ -36,11 +36,9 @@
 
 | Capability | Description |
 | :--- | :--- |
-| **AI Code Review** | Analyzes logical bugs, runtime errors, edge cases, code quality, readability, performance, and security via OpenAI SDK (`json_object` mode + Pydantic validation). |
-| **Deterministic Static Analysis** | Runs **Pylint** (quality/style), **Bandit** (security), and **Python AST** (unused imports/vars, cyclomatic complexity, nesting, mutable defaults, bare `except`, unreachable code) with cross-tool deduplication. |
-| **Hybrid Review Engine** | Merges static findings with AI verification, preserves finding provenance (`Static Analysis` vs `AI Analysis`), never discards disputed static findings, and degrades gracefully if the AI API fails. |
-| **Advanced Deep Review** | Detects nested-loop/string-concat performance patterns, duplicated functions/blocks, and division/off-by-one edge cases; produces `difflib` before/after diffs and 4D scores (`Correctness`, `Maintainability`, `Security`, `Performance`). |
-| **GitHub Repo Review** | Fetches public repository trees via GitHub REST API, filters out `.venv`, `node_modules`, `.git`, caches, binaries, and large generated files, lets users pick Python files, and aggregates repo-wide metrics. |
+| **Multi-Language Static & AI Review** | Supports **Python, JavaScript, TypeScript, Java, C++, C, Go, and Rust** — running AST + Pylint + Bandit for Python and deterministic security/quality pattern checks for other languages, paired with OpenAI SDK (`json_object` + Pydantic validation). |
+| **Hybrid & Advanced Review** | Merges static findings with AI verification, preserves provenance (`Static Analysis` vs `AI Analysis`), validates line numbers & extracts exact snippets, generates side-by-side Before/After diffs, and computes deterministic 0–100 & 4D scores. |
+| **GitHub Repo Review & Push** | Fetches public repository trees via GitHub REST API, filters out `.venv`, `node_modules`, `.git`, caches, binaries, and large generated files, reviews selected source files concurrently, and lets users explicitly commit & push suggested fixes back to GitHub. |
 | **Review History** | Persists completed reviews to JSON and lets users reopen full historical reports from the UI or API. |
 | **Evaluation & Dashboard** | Curated 12-sample benchmark dataset comparing AI-only, Static-only, and Combined Hybrid on Precision, Recall, F1, Clean-Sample FPR, Latency, and Token Cost. |
 
@@ -123,15 +121,36 @@ sequenceDiagram
 
 ```text
 code Reviewer/
+├── .streamlit/
+│   └── config.toml                    # Native dark theme configuration
 ├── app/
 │   ├── main.py                        # FastAPI app factory & domain exception handlers
 │   ├── api/
 │   │   ├── dependencies.py            # Dependency injection providers
 │   │   └── routes/                    # health, review, static_review, hybrid_review, advanced_review, github_review, history
-│   ├── core/                          # config.py (env settings), exceptions.py, logging.py
+│   ├── core/                          # config.py, exceptions.py, languages.py, logging.py
 │   ├── prompts/                       # python_review.py, hybrid_review.py, advanced_review.py
-│   ├── schemas/                       # Pydantic v2 request/response schemas
-│   └── services/                      # Analyzers, LLM clients, normalizer, scoring, GitHub client, history store
+│   ├── schemas/                       # Pydantic v2 request/response schemas (review, static, hybrid, advanced, github)
+│   └── services/
+│       ├── ast_analyzer.py            # Python AST structural checks
+│       ├── advanced_ast_analyzer.py   # Performance, duplication & edge-case AST checks
+│       ├── multilang_static_analyzer.py # Deterministic pattern checks for JS/TS/Java/C++/C/Go/Rust
+│       ├── pylint_analyzer.py         # Isolated Pylint JSON runner
+│       ├── bandit_analyzer.py         # Isolated Bandit JSON security scanner
+│       ├── finding_normalizer.py      # Cross-tool deduplication & sorting
+│       ├── finding_enrichment.py      # Line-number validation & exact snippet extraction
+│       ├── llm_client.py              # OpenAI AI-only client
+│       ├── hybrid_llm_client.py       # OpenAI hybrid verification client
+│       ├── advanced_llm_client.py     # OpenAI advanced review client
+│       ├── review_service.py          # AI-only review orchestration
+│       ├── static_analysis_service.py # Multi-language static analysis orchestration
+│       ├── hybrid_review_service.py   # Consolidated static + AI merger
+│       ├── advanced_review_service.py # Deep review + unified diff + 4D scoring
+│       ├── github_client.py           # GitHub REST API client (fetch + commit/push)
+│       ├── github_review_service.py   # Concurrent repo review & aggregation
+│       ├── history_store.py           # JSON-backed review history persistence
+│       ├── scoring.py                 # Deterministic 0-100 & 4D quality scoring
+│       └── temp_file.py               # Safe isolated TemporaryDirectory helper
 ├── evaluation/
 │   ├── dataset.json                   # 12 manually verified Python evaluation samples
 │   ├── metrics.py                     # Precision, Recall, F1, FPR, latency, token/cost metrics
@@ -139,8 +158,9 @@ code Reviewer/
 │   ├── dashboard.py                   # Streamlit evaluation dashboard
 │   └── results/                       # evaluation_results.json & summary_metrics.csv
 ├── frontend/
-│   └── app.py                         # Minimal 3-section Streamlit UI
-├── tests/                             # 50 automated pytest tests (mocked LLM & GitHub API)
+│   ├── app.py                         # 4-section developer-tool Streamlit UI
+│   └── components.py                  # Syntax-highlighted IDE viewer, issue cards & Before/After diff
+├── tests/                             # 56 automated pytest tests across 8 test modules
 ├── .env.example                       # Environment variable template
 ├── Dockerfile                         # Containerized deployment setup
 └── requirements.txt                   # Python dependencies
@@ -152,9 +172,12 @@ code Reviewer/
 
 | Decision | Issue / Challenge | Solution / Fix |
 | :--- | :--- | :--- |
+| **Isolated JSON Clipboard Payload in Diff UI** (`frontend/components.py`) | Embedding `improved_code` inside an inline `onclick='navigator.clipboard.writeText(...)'` HTML attribute broke whenever the suggested code contained single quotes (`'`), causing raw HTML, JS, CSS, and code to spill into the page as one paragraph. | Moved the serialized code into `<script type="application/json" id="cr-copy-payload">` with `addEventListener`, wrapped code cells in `overflow-x:auto` containers with `white-space:pre`, and added `_normalize_multiline_code` for escaped single-line strings. |
+| **GitHub Retry & Bounded Concurrency** (`github_client.py`, `github_review_service.py`) | `api.github.com` intermittently closed connections mid-request (`RemoteProtocolError`), and sequential 10-file repo analysis exceeded the 120s frontend timeout. | Added 3-attempt `GET` retries with backoff in `GitHubClient._request_json`, parallelized per-file analysis with `asyncio.Semaphore(6)`, and raised frontend `REQUEST_TIMEOUT` to 300s. |
+| **Scoped Widget Keys & Session Persistence** (`frontend/app.py`, `frontend/components.py`) | Opening multi-file GitHub reports in Review History raised `StreamlitDuplicateElementKey` on `sev_filter_global`, and widget interactions collapsed the opened report on rerun. | Scoped filter keys with per-file `key_prefix`, persisted `opened_history_entry` in `st.session_state`, and unified GitHub report rendering outside collapsed expanders. |
 | **Cross-Tool Deduplication & Provenance** (`finding_normalizer.py`, `hybrid_review_service.py`) | AST, Pylint, Bandit, and OpenAI frequently flagged the same bug on the same line under different codes/categories (`W0611` vs `AST001`, `B307` vs `W0123`, or AI echoing static warnings), while the LLM could also dispute valid static findings or fail mid-request. | Implemented canonical concept-key deduplication in `FindingNormalizer` and line/category overlap matching in `HybridReviewService._overlaps_static`, preserved disputed static findings with `disagreement_note`, and degraded gracefully (`ai_analysis_status="degraded"`) on AI failure. |
 | **Isolated Subprocess Static Analysis** (`pylint_analyzer.py`, `bandit_analyzer.py`, `temp_file.py`) | Direct `pylint`/`bandit` CLI calls failed because user-site `Scripts/` was missing from Windows `PATH`, and `NamedTemporaryFile` locks files on Windows while open—blocking subprocesses from reading snippets safely without executing them. | Executed `sys.executable -m pylint` and `sys.executable -m bandit` with JSON output and 15s timeouts inside `tempfile.TemporaryDirectory`, ensuring unlocked file reads, guaranteed cleanup, and zero code execution. |
-| **Async ASGI Test Harness** (`tests/conftest.py`, `tests/test_review_api.py`) | `starlette 0.36.3`'s `TestClient(app)` crashed with `TypeError` (`app` kwarg removed in `httpx 0.28.1`), and `pytest-asyncio` `asyncio.run()` deadlocked on Windows `socketpair()` inside the restricted sandbox. | Migrated test fixtures to `httpx.AsyncClient(transport=httpx.ASGITransport(app=app))` with `pytest-asyncio` and `httpx.MockTransport`, and ran the async suite outside the restricted sandbox (`50/50` passing). |
+| **Async ASGI Test Harness** (`tests/conftest.py`, `tests/test_review_api.py`) | `starlette 0.36.3`'s `TestClient(app)` crashed with `TypeError` (`app` kwarg removed in `httpx 0.28.1`), and `pytest-asyncio` `asyncio.run()` deadlocked on Windows `socketpair()` inside the restricted sandbox. | Migrated test fixtures to `httpx.AsyncClient(transport=httpx.ASGITransport(app=app))` with `pytest-asyncio` and `httpx.MockTransport`, and ran the async suite outside the restricted sandbox (`56/56` passing). |
 | **Strict Schema Validation & Deterministic Scoring** (`llm_client.py`, `advanced_review.py`, `scoring.py`) | LLM outputs varied in score consistency and could return malformed JSON/refusals, while `AdvancedAIOutput.validate_non_blank` stripped trailing newlines from `improved_code`, breaking `difflib` diff alignment and test assertions. | Enforced Pydantic validation with mapped HTTP errors (`502`/`504`/`429`), updated `validate_non_blank` to validate `value.strip()` while returning the unstripped `value`, and replaced LLM-assigned scores with deterministic `severity_weight * source_weight` scoring. |
 
 ---
@@ -201,8 +224,9 @@ python -m streamlit run evaluation/dashboard.py
 | `POST` | `/api/v1/static-review` | Deterministic Pylint + Bandit + AST analysis |
 | `POST` | `/api/v1/hybrid-review` | Consolidated static + AI review with deterministic score |
 | `POST` | `/api/v1/advanced-review` | Deep AST checks, unified before/after diff, and 4D scoring |
-| `POST` | `/api/v1/github-review/files` | Discover supported `.py` files in a public GitHub repo |
+| `POST` | `/api/v1/github-review/files` | Discover supported source files in a public GitHub repo |
 | `POST` | `/api/v1/github-review` | Run hybrid review on selected GitHub repository files |
+| `POST` | `/api/v1/github-review/commit` | Commit and push suggested code fixes to a GitHub repository |
 | `GET` | `/api/v1/history` | List saved review summaries |
 | `GET` | `/api/v1/history/{review_id}` | Retrieve a full saved review report |
 
@@ -275,13 +299,14 @@ BACKEND_API_URL=https://your-backend-url python -m streamlit run frontend/app.py
 ```bash
 python -m pytest -v
 ```
-- **50/50 tests passing** with mocked OpenAI and GitHub API responses, plus real Pylint, Bandit, and Python AST execution.
+- **56/56 tests passing** with mocked OpenAI and GitHub API responses, plus real Pylint, Bandit, Python AST, multi-language pattern checks, and Before/After rendering tests.
 
 ---
 
 ## Known Limitations
 
-- Supports **Python** source code and **public** GitHub repositories only.
+- Deep AST + Pylint + Bandit analysis targets **Python**; **JavaScript, TypeScript, Java, C++, C, Go, and Rust** use deterministic lexical/security pattern analysis plus AI review.
+- Repository reading supports **public** GitHub repositories; committing fixes requires a `GITHUB_TOKEN` (PAT) with write access.
 - Static analysis inspects single-file syntax and patterns without cross-file symbol resolution or runtime execution.
 - AI review findings are heuristic suggestions and do not guarantee detection of every bug.
 - Evaluation dataset contains 12 curated samples (including 2 clean samples), so single-sample variance affects Clean-Sample FPR.

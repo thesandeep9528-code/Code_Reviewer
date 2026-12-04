@@ -292,3 +292,54 @@ async def test_github_selected_files_and_unsupported_selection(
     )
     assert bad_resp.status_code == 422
     assert bad_resp.json()["error_code"] == "github_invalid_selection"
+
+
+async def test_github_commit_fix_success_and_missing_token(
+    github_test_setup: tuple[httpx.AsyncClient, dict],
+) -> None:
+    """POST /api/v1/github-review/commit updates file via GitHub Contents API."""
+    client, routes = github_test_setup
+
+    missing_resp = await client.post(
+        "/api/v1/github-review/commit",
+        json={
+            "repo_url": "https://github.com/octocat/pyrepo",
+            "file_path": "a.py",
+            "branch": "main",
+            "commit_message": "Fix issue in a.py",
+            "updated_content": "def ok() -> bool:\n    return True\n",
+        },
+    )
+    assert missing_resp.status_code == 503
+    assert missing_resp.json()["error_code"] == "configuration_error"
+
+    routes["https://api.github.com/repos/octocat/pyrepo/contents/a.py?ref=main"] = (
+        200,
+        {"type": "file", "sha": "abc123blobsha"},
+        None,
+    )
+    routes["https://api.github.com/repos/octocat/pyrepo/contents/a.py"] = (
+        200,
+        {
+            "commit": {
+                "sha": "deadbeef1234",
+                "html_url": "https://github.com/octocat/pyrepo/commit/deadbeef1234",
+            }
+        },
+        None,
+    )
+
+    ok_resp = await client.post(
+        "/api/v1/github-review/commit",
+        json={
+            "repo_url": "https://github.com/octocat/pyrepo",
+            "file_path": "a.py",
+            "branch": "main",
+            "commit_message": "Fix issue in a.py",
+            "updated_content": "def ok() -> bool:\n    return True\n",
+            "github_token": "ghp_mock_token",
+        },
+    )
+    assert ok_resp.status_code == 200
+    assert ok_resp.json()["commit_sha"] == "deadbeef1234"
+    assert "deadbeef1234" in ok_resp.json()["commit_url"]

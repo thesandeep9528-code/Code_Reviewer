@@ -70,7 +70,11 @@ class AdvancedReviewService:
                 filename=request.filename,
             )
         )
-        advanced_ast_findings = self._advanced_ast_analyzer.analyze(request.code)
+        advanced_ast_findings = (
+            self._advanced_ast_analyzer.analyze(request.code)
+            if request.language == "python"
+            else []
+        )
         combined_static = self._normalizer.normalize(
             [*base_static.findings, *advanced_ast_findings]
         )
@@ -92,6 +96,7 @@ class AdvancedReviewService:
             code=request.code,
             static_findings=combined_static,
             filename=request.filename,
+            language=request.language,
         )
         try:
             ai_output = await self._advanced_llm_client.review_advanced(

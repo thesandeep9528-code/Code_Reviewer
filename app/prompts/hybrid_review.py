@@ -54,10 +54,12 @@ def build_hybrid_review_user_prompt(
     code: str,
     static_findings: list[StaticFinding],
     filename: str | None = None,
+    language: str = "python",
 ) -> str:
     """Build user prompt containing line-numbered code and serialized static findings."""
     numbered_code = format_code_with_line_numbers(code)
-    header = "Review the following Python code"
+    lang_label = language.capitalize() if language != "cpp" else "C++"
+    header = f"Review the following {lang_label} code"
     if filename:
         header += f" (filename: {filename})"
 
@@ -76,5 +78,5 @@ def build_hybrid_review_user_prompt(
     return (
         f"{header}.\n\n"
         f"Static analysis findings:\n```json\n{json.dumps(serialized_findings, indent=2)}\n```\n\n"
-        f"Source code (1-based line numbers on the left):\n```python\n{numbered_code}\n```"
+        f"Source code (1-based line numbers on the left):\n```{language}\n{numbered_code}\n```"
     )

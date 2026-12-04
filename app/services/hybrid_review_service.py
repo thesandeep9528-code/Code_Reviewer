@@ -96,6 +96,7 @@ class HybridReviewService:
             code=request.code,
             static_findings=static_result.findings,
             filename=request.filename,
+            language=request.language,
         )
         try:
             ai_output = await self._hybrid_llm_client.review_with_context(

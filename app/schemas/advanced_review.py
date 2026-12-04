@@ -4,6 +4,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator
 
+from app.core.languages import normalize_language
 from app.schemas.hybrid_review import (
     AIAdditionalFinding,
     AIStaticAssessment,
@@ -35,14 +36,9 @@ class AdvancedReviewRequest(BaseModel):
 
     @field_validator("language")
     @classmethod
-    def validate_python_only(cls, value: str) -> str:
-        """Enforce Python-only support."""
-        normalized = value.strip().lower()
-        if normalized != "python":
-            raise ValueError(
-                f"Unsupported language '{value}'. Only 'python' is supported."
-            )
-        return normalized
+    def validate_supported_language(cls, value: str) -> str:
+        """Normalize and validate supported programming language."""
+        return normalize_language(value)
 
     @field_validator("filename")
     @classmethod

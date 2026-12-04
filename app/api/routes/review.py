@@ -29,7 +29,8 @@ async def review_code(
     result = await review_service.review_code(payload)
     history_store.save(
         review_type="AI Review",
-        target=payload.filename or "direct_snippet.py",
+        target=payload.filename or "direct_snippet",
+        language=payload.language,
         quality_score=result.quality_score,
         total_findings=len(result.issues),
         report=result.model_dump(),

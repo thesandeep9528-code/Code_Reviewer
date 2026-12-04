@@ -152,7 +152,7 @@ async def test_invalid_requests_rejected(
     invalid_payloads = [
         {},
         {"code": 12345},
-        {"code": "console.log('hi');", "language": "javascript"},
+        {"code": "++++[>+++++<-]>", "language": "brainfuck"},
         {"code": "print('hi')", "language": ""},
     ]
     for payload in invalid_payloads:

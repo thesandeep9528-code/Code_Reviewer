@@ -17,7 +17,7 @@ from frontend.components import (
 )
 
 BACKEND_URL = os.getenv("BACKEND_API_URL", "http://127.0.0.1:8000").rstrip("/")
-REQUEST_TIMEOUT = 120.0
+REQUEST_TIMEOUT = 300.0
 
 NAV_OPTIONS = {
     "Overview": ":material/space_dashboard:  Overview",
@@ -85,11 +85,49 @@ def _navigate(page: str) -> None:
     st.rerun()
 
 
+LANGUAGE_LABELS = {
+    "Python": "python",
+    "JavaScript": "javascript",
+    "TypeScript": "typescript",
+    "Java": "java",
+    "C++": "cpp",
+    "C": "c",
+    "Go": "go",
+    "Rust": "rust",
+}
+
+
+def _infer_language_from_filename(filename: str) -> str:
+    lower = filename.lower()
+    for ext, lang in (
+        (".py", "python"),
+        (".tsx", "typescript"),
+        (".ts", "typescript"),
+        (".jsx", "javascript"),
+        (".mjs", "javascript"),
+        (".cjs", "javascript"),
+        (".js", "javascript"),
+        (".java", "java"),
+        (".cpp", "cpp"),
+        (".cc", "cpp"),
+        (".cxx", "cpp"),
+        (".hpp", "cpp"),
+        (".h", "cpp"),
+        (".c", "c"),
+        (".go", "go"),
+        (".rs", "rust"),
+    ):
+        if lower.endswith(ext):
+            return lang
+    return "python"
+
+
 def _render_full_review_report(
     data: dict[str, Any],
     *,
     default_file: str,
     jump_key: str,
+    language: str = "python",
 ) -> None:
     summary, findings, original_code, improved_code = normalize_report_fields(
         data, default_file=default_file
@@ -105,6 +143,7 @@ def _render_full_review_report(
         cat_filter=cat_filter,
         default_file=default_file,
         jump_state_key=jump_key,
+        language=language,
     )
 
     st.subheader("Before / After Code Comparison")
@@ -114,6 +153,7 @@ def _render_full_review_report(
         improved_code=improved_code,
         findings=findings,
         focus_line=focus_line,
+        language=language,
     )
 
 
@@ -169,6 +209,7 @@ def _render_github_report_view(
         chosen_idx = file_labels.index(chosen_file_lbl)
 
     selected_fr = file_results[chosen_idx]
+    file_lang = _infer_language_from_filename(selected_fr["file_path"])
     review_data = selected_fr["review"]
     jump_key = f"{prefix}_jump_{chosen_idx}"
     summary, findings, original_code, improved_code = normalize_report_fields(
@@ -186,6 +227,7 @@ def _render_github_report_view(
             cat_filter=cat_filter,
             default_file=selected_fr["file_path"],
             jump_state_key=jump_key,
+            language=file_lang,
         )
 
     st.subheader(f"Before / After Code Comparison — {selected_fr['file_path']}")
@@ -194,7 +236,62 @@ def _render_github_report_view(
         improved_code=improved_code,
         findings=findings,
         focus_line=st.session_state.get(jump_key),
+        language=file_lang,
     )
+
+    repo_meta = gh_result.get("repository", {})
+    repo_html_url = repo_meta.get("html_url", "")
+    default_branch = repo_meta.get("default_branch", "main")
+    if improved_code.strip() and improved_code.strip() != original_code.strip() and repo_html_url:
+        with st.expander("Commit & Push Suggested Fix to GitHub", expanded=False):
+            st.caption(
+                "Explicitly commit and push the suggested fixed code for this file "
+                "to the target GitHub repository."
+            )
+            c_br, c_msg = st.columns([1, 2])
+            with c_br:
+                target_branch = st.text_input(
+                    "Target Branch",
+                    value=default_branch,
+                    key=f"{prefix}_branch_{chosen_idx}",
+                )
+            with c_msg:
+                commit_msg = st.text_input(
+                    "Commit Message",
+                    value=f"Apply CodeReviewer AI fix to {selected_fr['file_path']}",
+                    key=f"{prefix}_msg_{chosen_idx}",
+                )
+            pat_token = st.text_input(
+                "GitHub Personal Access Token (PAT)",
+                type="password",
+                placeholder="Optional if GITHUB_TOKEN is configured in .env",
+                key=f"{prefix}_pat_{chosen_idx}",
+            )
+            if st.button(
+                "Commit & Push Fix to GitHub",
+                type="primary",
+                key=f"{prefix}_push_btn_{chosen_idx}",
+            ):
+                commit_payload: dict[str, Any] = {
+                    "repo_url": repo_html_url,
+                    "file_path": selected_fr["file_path"],
+                    "branch": target_branch.strip() or default_branch,
+                    "commit_message": commit_msg.strip()
+                    or f"Apply CodeReviewer AI fix to {selected_fr['file_path']}",
+                    "updated_content": improved_code,
+                }
+                if pat_token.strip():
+                    commit_payload["github_token"] = pat_token.strip()
+
+                with st.spinner("Committing and pushing fix to GitHub..."):
+                    commit_resp = _api_request(
+                        "POST", "/api/v1/github-review/commit", commit_payload
+                    )
+                if isinstance(commit_resp, dict):
+                    st.success(
+                        f"{commit_resp.get('message', 'Committed successfully.')} "
+                        f"Commit: [`{commit_resp.get('commit_sha', '')[:7]}`]({commit_resp.get('commit_url', '')})"
+                    )
 
 
 # --- Sidebar ---
@@ -348,34 +445,39 @@ elif page == "Direct Code Review":
             "Review Engine",
             ["Hybrid Review", "AI-only Review", "Advanced Review"],
         )
+    with c_lang:
+        lang_label = st.selectbox("Language", list(LANGUAGE_LABELS.keys()))
+        selected_lang = LANGUAGE_LABELS[lang_label]
     with c_file:
         filename = st.text_input("File Name", value="main.py")
-    with c_lang:
-        st.text_input("Language", value="Python", disabled=True)
 
     st.markdown(
         f'<div class="cr-ide-header"><span>'
         f'<svg width="14" height="14" viewBox="0 0 24 24" fill="none" style="vertical-align:-2px;margin-right:6px;">'
         f'<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" stroke="#8b949e" stroke-width="2"/>'
         f'<polyline points="14 2 14 8 20 8" stroke="#8b949e" stroke-width="2"/></svg>'
-        f'{filename or "snippet.py"}</span>'
-        f"<span>Python · Never Executed</span></div>",
+        f'{filename or "snippet"}</span>'
+        f"<span>{lang_label} · Never Executed</span></div>",
         unsafe_allow_html=True,
     )
     code_input = st.text_area(
-        "Python Source Code",
+        "Source Code",
         height=260,
-        placeholder="Paste Python source code here...",
+        placeholder=f"Paste {lang_label} source code here...",
         label_visibility="collapsed",
     )
 
     if code_input.strip():
         with st.expander("Line-Numbered Syntax Preview", expanded=False):
-            render_code_viewer(code_input, filename=filename or "snippet.py")
+            render_code_viewer(
+                code_input,
+                filename=filename or "snippet",
+                language=selected_lang,
+            )
 
     if st.button("Review Code", type="primary"):
         if not code_input.strip():
-            st.warning("Please enter Python source code before reviewing.")
+            st.warning("Please enter source code before reviewing.")
         else:
             endpoint_map = {
                 "Hybrid Review": "/api/v1/hybrid-review",
@@ -384,14 +486,15 @@ elif page == "Direct Code Review":
             }
             payload: dict[str, Any] = {
                 "code": code_input,
-                "language": "python",
-                "filename": (filename.strip() or "snippet.py"),
+                "language": selected_lang,
+                "filename": (filename.strip() or "snippet"),
             }
-            with st.spinner("Running static analysis and AI line-by-line review..."):
+            with st.spinner(f"Running {lang_label} static analysis and AI review..."):
                 result = _api_request("POST", endpoint_map[mode], payload)
             if isinstance(result, dict):
                 st.session_state["direct_review_result"] = result
                 st.session_state["direct_review_file"] = payload["filename"]
+                st.session_state["direct_review_lang"] = selected_lang
                 st.session_state.pop("direct_jump_line", None)
 
     saved_direct = st.session_state.get("direct_review_result")
@@ -399,8 +502,9 @@ elif page == "Direct Code Review":
         st.divider()
         _render_full_review_report(
             saved_direct,
-            default_file=st.session_state.get("direct_review_file", "snippet.py"),
+            default_file=st.session_state.get("direct_review_file", "snippet"),
             jump_key="direct_jump_line",
+            language=st.session_state.get("direct_review_lang", "python"),
         )
 
 # --- 3. GitHub Repository Review ---
@@ -438,20 +542,22 @@ elif page == "GitHub Review":
         st.markdown(
             f'<div class="cr-card" style="margin-bottom:12px;">'
             f'<b>{repo_meta.get("full_name", "")}</b> · Branch: <code>{repo_meta.get("default_branch", "main")}</code> · '
-            f'{len(supported)} supported Python file(s) (max {max_sel} per run)'
+            f'{len(supported)} supported source file(s) (max {max_sel} per run)'
             f"</div>",
             unsafe_allow_html=True,
         )
         selected = st.multiselect(
-            "Select Python Files to Review",
+            "Select Source Files to Review",
             options=supported,
-            default=supported[:max_sel],
+            default=supported[:3],
         )
         if st.button("Start Repository Review", type="primary"):
             if not selected:
                 st.warning("Select at least one Python file.")
             else:
-                with st.spinner("Reviewing selected repository files..."):
+                with st.spinner(
+                    f"Analyzing {len(selected)} file(s) concurrently (static + AI)..."
+                ):
                     repo_resp = _api_request(
                         "POST",
                         "/api/v1/github-review",
@@ -518,6 +624,7 @@ elif page == "Review History":
                     else:
                         _render_full_review_report(
                             report,
-                            default_file=opened_entry.get("target", "snippet.py"),
+                            default_file=opened_entry.get("target", "snippet"),
                             jump_key="hist_direct_jump",
+                            language=opened_entry.get("language", "python"),
                         )

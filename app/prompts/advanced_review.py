@@ -71,10 +71,12 @@ def build_advanced_review_user_prompt(
     code: str,
     static_findings: list[StaticFinding],
     filename: str | None = None,
+    language: str = "python",
 ) -> str:
     """Build user prompt with numbered code and serialized static findings."""
     numbered_code = format_code_with_line_numbers(code)
-    header = "Perform an advanced Python code review on the following snippet"
+    lang_label = language.capitalize() if language != "cpp" else "C++"
+    header = f"Perform an advanced {lang_label} code review on the following snippet"
     if filename:
         header += f" (filename: {filename})"
 
@@ -93,5 +95,5 @@ def build_advanced_review_user_prompt(
     return (
         f"{header}.\n\n"
         f"Deterministic static findings:\n```json\n{json.dumps(serialized, indent=2)}\n```\n\n"
-        f"Source code:\n```python\n{numbered_code}\n```"
+        f"Source code:\n```{language}\n{numbered_code}\n```"
     )

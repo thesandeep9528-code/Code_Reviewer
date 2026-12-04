@@ -53,6 +53,7 @@ class ReviewService:
         user_prompt = build_python_review_user_prompt(
             code=request.code,
             filename=request.filename,
+            language=request.language,
         )
 
         result = await self._llm_client.review_code(

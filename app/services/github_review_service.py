@@ -1,16 +1,21 @@
 """Repository-level code review orchestration using GitHubClient and HybridReviewService."""
 
+import asyncio
 import logging
 from pathlib import PurePosixPath
 
 from app.core.config import Settings
 from app.core.exceptions import (
+    ConfigurationError,
     GitHubInvalidSelectionError,
     GitHubRepositoryNotFoundError,
     GitHubServiceError,
 )
+from app.core.languages import detect_language_from_path
 from app.schemas.github_review import (
     FileReviewResult,
+    GitHubCommitRequest,
+    GitHubCommitResponse,
     GitHubFilesRequest,
     GitHubFilesResponse,
     GitHubReviewRequest,
@@ -87,6 +92,35 @@ class GitHubReviewService:
             max_selectable_files=self._settings.github_max_files,
         )
 
+    async def commit_file_fix(
+        self, request: GitHubCommitRequest
+    ) -> GitHubCommitResponse:
+        """Commit and push corrected file content back to the GitHub repository."""
+        token = (request.github_token or self._settings.github_token or "").strip()
+        if not token:
+            raise ConfigurationError(
+                "A GitHub Personal Access Token (GITHUB_TOKEN) with repo write "
+                "permission is required to commit and push changes."
+            )
+
+        owner, repo_name = parse_github_repo_url(request.repo_url)
+        commit_sha, commit_url = await self._github_client.update_file_content(
+            owner=owner,
+            repo=repo_name,
+            branch=request.branch,
+            file_path=request.file_path,
+            updated_content=request.updated_content,
+            commit_message=request.commit_message,
+            token=token,
+        )
+        return GitHubCommitResponse(
+            file_path=request.file_path,
+            branch=request.branch,
+            commit_sha=commit_sha,
+            commit_url=commit_url,
+            message=f"Committed '{request.file_path}' to branch '{request.branch}'.",
+        )
+
     async def review_repository(
         self, request: GitHubReviewRequest
     ) -> GitHubReviewResponse:
@@ -107,48 +141,62 @@ class GitHubReviewService:
             skipped_files=skipped_files,
         )
 
-        file_results: list[FileReviewResult] = []
-        for file_path in files_to_review:
-            try:
-                content = await self._github_client.fetch_file_content(
-                    owner, repo_name, repo_info.default_branch, file_path
-                )
-            except (GitHubRepositoryNotFoundError, GitHubServiceError) as exc:
-                logger.warning("Skipping inaccessible file %s: %s", file_path, exc.message)
-                skipped_files.append(
-                    SkippedFile(file_path=file_path, reason=exc.message)
-                )
-                continue
+        semaphore = asyncio.Semaphore(6)
 
-            if not content.strip():
-                skipped_files.append(
-                    SkippedFile(file_path=file_path, reason="Empty Python file.")
-                )
-                continue
+        async def _review_single_file(
+            file_path: str,
+        ) -> FileReviewResult | None:
+            async with semaphore:
+                try:
+                    content = await self._github_client.fetch_file_content(
+                        owner, repo_name, repo_info.default_branch, file_path
+                    )
+                except (GitHubRepositoryNotFoundError, GitHubServiceError) as exc:
+                    logger.warning(
+                        "Skipping inaccessible file %s: %s", file_path, exc.message
+                    )
+                    skipped_files.append(
+                        SkippedFile(file_path=file_path, reason=exc.message)
+                    )
+                    return None
 
-            if len(content) > self._settings.max_code_length:
-                skipped_files.append(
-                    SkippedFile(
-                        file_path=file_path,
-                        reason=f"File character length exceeds max_code_length ({self._settings.max_code_length}).",
+                if not content.strip():
+                    skipped_files.append(
+                        SkippedFile(file_path=file_path, reason="Empty source file.")
+                    )
+                    return None
+
+                if len(content) > self._settings.max_code_length:
+                    skipped_files.append(
+                        SkippedFile(
+                            file_path=file_path,
+                            reason=f"File character length exceeds max_code_length ({self._settings.max_code_length}).",
+                        )
+                    )
+                    return None
+
+                detected_lang = detect_language_from_path(file_path) or "python"
+                review = await self._hybrid_review_service.review_code(
+                    HybridReviewRequest(
+                        code=content,
+                        language=detected_lang,
+                        filename=file_path,
                     )
                 )
-                continue
-
-            review = await self._hybrid_review_service.review_code(
-                HybridReviewRequest(
-                    code=content,
-                    language="python",
-                    filename=file_path,
-                )
-            )
-            file_results.append(
-                FileReviewResult(
+                return FileReviewResult(
                     file_path=file_path,
-                    size_bytes=size_by_path.get(file_path, len(content.encode("utf-8"))),
+                    size_bytes=size_by_path.get(
+                        file_path, len(content.encode("utf-8"))
+                    ),
                     review=review,
                 )
-            )
+
+        gathered = await asyncio.gather(
+            *(_review_single_file(fp) for fp in files_to_review)
+        )
+        file_results: list[FileReviewResult] = [
+            item for item in gathered if item is not None
+        ]
 
         return self._build_repository_report(
             repo_info=repo_info,
@@ -175,7 +223,7 @@ class GitHubReviewService:
             if self._is_ignored_directory(posix_path):
                 continue
 
-            if posix_path.suffix != ".py":
+            if detect_language_from_path(path) is None:
                 continue
 
             if path.endswith(_GENERATED_FILE_SUFFIXES):

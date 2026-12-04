@@ -151,3 +151,56 @@ class GitHubReviewResponse(BaseModel):
     file_results: list[FileReviewResult] = Field(default_factory=list)
     overall_quality_score: int = Field(ge=0, le=100)
     repository_summary: str
+
+
+class GitHubCommitRequest(BaseModel):
+    """Payload for committing and pushing corrected code to a GitHub repository."""
+
+    repo_url: str = Field(..., description="Target GitHub repository HTTPS URL.")
+    file_path: str = Field(..., min_length=1, description="Relative path in repository.")
+    branch: str = Field(..., min_length=1, description="Target branch name.")
+    commit_message: str = Field(
+        ..., min_length=1, max_length=255, description="Git commit message."
+    )
+    updated_content: str = Field(
+        ..., min_length=1, description="Corrected source code to commit."
+    )
+    github_token: str | None = Field(
+        default=None,
+        description="Optional GitHub PAT (falls back to GITHUB_TOKEN env var).",
+    )
+
+    @field_validator("repo_url")
+    @classmethod
+    def validate_repo_url(cls, value: str) -> str:
+        """Validate GitHub repository URL format."""
+        parse_github_repo_url(value)
+        return value.strip()
+
+    @field_validator("file_path")
+    @classmethod
+    def sanitize_file_path(cls, value: str) -> str:
+        """Normalize relative repository file path."""
+        cleaned = value.strip().lstrip("/")
+        if not cleaned or ".." in cleaned.split("/"):
+            raise ValueError("Invalid repository file path.")
+        return cleaned
+
+    @field_validator("branch", "commit_message")
+    @classmethod
+    def validate_non_blank(cls, value: str) -> str:
+        """Ensure branch and commit message are not blank."""
+        stripped = value.strip()
+        if not stripped:
+            raise ValueError("Field must not be blank.")
+        return stripped
+
+
+class GitHubCommitResponse(BaseModel):
+    """Result returned after committing and pushing a file update to GitHub."""
+
+    file_path: str
+    branch: str
+    commit_sha: str
+    commit_url: str
+    message: str

@@ -4,6 +4,8 @@ from enum import Enum
 
 from pydantic import BaseModel, Field, field_validator
 
+from app.core.languages import normalize_language
+
 
 class IssueSeverity(str, Enum):
     """Supported severity levels for detected code issues."""
@@ -53,14 +55,9 @@ class CodeReviewRequest(BaseModel):
 
     @field_validator("language")
     @classmethod
-    def validate_python_only(cls, value: str) -> str:
-        """Normalize language and enforce Python-only support for Phase 1."""
-        normalized = value.strip().lower()
-        if normalized != "python":
-            raise ValueError(
-                f"Unsupported language '{value}'. Only 'python' is supported."
-            )
-        return normalized
+    def validate_supported_language(cls, value: str) -> str:
+        """Normalize and validate supported programming language."""
+        return normalize_language(value)
 
     @field_validator("filename")
     @classmethod
