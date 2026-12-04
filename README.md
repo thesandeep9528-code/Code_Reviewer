@@ -20,7 +20,6 @@
 
 - [Key Features](#key-features)
 - [End-to-End Working Workflow](#end-to-end-working-workflow)
-- [System Architecture](#system-architecture)
 - [Project Structure](#project-structure)
 - [Quick Start](#quick-start)
 - [API Reference](#api-reference)
@@ -119,24 +118,6 @@ sequenceDiagram
 
 ---
 
-## System Architecture
-
-```text
-Streamlit Frontend (frontend/app.py)
-   │  HTTP (BACKEND_API_URL)
-   ▼
-FastAPI Backend (app/main.py)
-   ├── /api/v1/review              ──► AI-Only Review (OpenAI SDK)
-   ├── /api/v1/static-review       ──► Pylint + Bandit + AST + FindingNormalizer
-   ├── /api/v1/hybrid-review       ──► Static Analysis + AI Verification + Deterministic Score
-   ├── /api/v1/advanced-review     ──► Deep AST (Perf/Dup/Edge) + Before/After Diff + 4D Scoring
-   ├── /api/v1/github-review/files ──► Public GitHub Tree Filter (.py files)
-   ├── /api/v1/github-review       ──► Per-File Hybrid Review + Repo Aggregation
-   └── /api/v1/history             ──► JSON-Backed Review History Store
-```
-
----
-
 ## Project Structure
 
 ```text
@@ -229,15 +210,36 @@ $$\text{score} = \text{clamp}\Big(0,\ 100,\ \text{round}\big(100 - \sum (\text{s
 
 ## Evaluation Results
 
-Measured on `evaluation/dataset.json` (12 curated samples, `gpt-4o-mini`) via `python -m evaluation.run_evaluation`:
+Benchmarked on `evaluation/dataset.json` (**12 curated Python samples**, **17 manually verified expected findings**, model: `gpt-4o-mini`) using `python -m evaluation.run_evaluation`. Full reproducible outputs are stored in [`evaluation/results/evaluation_results.json`](evaluation/results/evaluation_results.json) and [`evaluation/results/summary_metrics.csv`](evaluation/results/summary_metrics.csv).
 
-| Approach | TP | FP | FN | Precision | Recall | F1 Score | Clean-Sample FPR | Avg Latency (ms) | Est. Cost (USD) |
-| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| **AI-only** | 12 | 2 | 5 | 0.8571 | 0.7059 | 0.7742 | 0.50 | 4721.71 | \$0.002677 |
-| **Static-only** | 9 | 1 | 8 | 0.9000 | 0.5294 | 0.6667 | 0.00 | 2555.50 | \$0.000000 |
-| **Combined Hybrid** | 15 | 2 | 2 | 0.8824 | 0.8824 | **0.8824** | 0.50 | 7867.15 | \$0.002915 |
+### Overall Benchmark Comparison
 
-> **Key Takeaway**: Combining deterministic static analysis with AI verification improved **Recall** from `0.5294` (Static-only) and `0.7059` (AI-only) to **`0.8824`**, achieving the highest overall **F1 Score (`0.8824`)**.
+| Approach | TP | FP | FN | Precision | Recall | F1 Score | Clean-Sample FPR | Avg Static (ms) | Avg AI (ms) | Avg Total (ms) | Avg Tokens | Est. Cost (USD) |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| **AI-only** | 12 | 2 | 5 | 0.8571 | 0.7059 | 0.7742 | 0.50 | 0.00 | 4721.71 | 4721.71 | 844.25 | \$0.002677 |
+| **Static-only** | 9 | 1 | 8 | **0.9000** | 0.5294 | 0.6667 | **0.00** | 2555.50 | 0.00 | **2555.50** | 0 | \$0.000000 |
+| **Combined Hybrid** | **15** | 2 | **2** | 0.8824 | **0.8824** | **0.8824** | 0.50 | 3600.60 | 4266.55 | 7867.15 | 855.75 | \$0.002915 |
+
+### Category-Wise Detection Accuracy (Recall)
+
+| Category | AI-only | Static-only | Combined Hybrid |
+| :--- | :---: | :---: | :---: |
+| **Code Quality** | 40.0% | **100.0%** | **100.0%** |
+| **Logical Bug** | **100.0%** | 0.0% | **100.0%** |
+| **Performance** | **100.0%** | 0.0% | **100.0%** |
+| **Runtime Error** | **100.0%** | 0.0% | **100.0%** |
+| **Security** | 80.0% | 80.0% | 80.0% |
+| **Edge Case** | 66.7% | 0.0% | 66.7% |
+
+### Key Takeaways
+
+- **Highest Overall Accuracy**: **Combined Hybrid** achieved the best **F1 Score (`0.8824`)** and **Recall (`0.8824`)**, catching 15/17 expected issues (vs. 12/17 for AI-only and 9/17 for Static-only).
+- **Complementary Strengths**: Static analysis achieved **100% recall on Code Quality** and **0% False Positive Rate on clean code** at zero token cost, while AI analysis captured semantic **Logical Bugs, Runtime Errors, and Performance issues** (`100%` recall).
+- **Reproduce & Visualize**:
+  ```bash
+  python -m evaluation.run_evaluation
+  python -m streamlit run evaluation/dashboard.py
+  ```
 
 ---
 
