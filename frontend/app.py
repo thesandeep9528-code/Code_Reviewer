@@ -1,10 +1,16 @@
 """Premium developer-tool Streamlit frontend for CodeReviewer AI."""
 
 import os
+import sys
+from pathlib import Path
 from typing import Any
 
 import httpx
 import streamlit as st
+
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
 
 from demo_account import (
     DEMO_LOGIN_EMAIL,
