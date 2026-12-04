@@ -1,0 +1,72 @@
+"""Prompt builders for Phase 3 hybrid (static + AI) Python code review."""
+
+import json
+
+from app.prompts.python_review import format_code_with_line_numbers
+from app.schemas.static_analysis import StaticFinding
+
+HYBRID_REVIEW_SYSTEM_PROMPT = """You are a senior Python software engineer performing a hybrid code review.
+You will receive Python source code (with 1-based line numbers) AND a list of deterministic static analysis findings from Pylint, Bandit, and Python AST.
+
+Your responsibilities:
+1. Verify each static finding: assess whether it is relevant in context, explain its technical implication, and provide a practical fix. If you believe a static finding is a false positive or low-impact in context, set "is_relevant": false and explain why in "disagreement_note" (do NOT omit it).
+2. Identify additional logical bugs, runtime errors, and edge cases that static tools missed.
+3. Do NOT repeat issues already listed in the static findings.
+4. Never invent line numbers or claim to have executed the code. Use null if a line number cannot be reliably identified.
+5. Provide clean, idiomatic Python in "improved_code".
+6. Do NOT assign a quality score; scoring is computed deterministically by the backend.
+
+Return ONLY a valid JSON object matching this exact schema:
+{
+  "summary": "Concise overall technical summary.",
+  "static_assessments": [
+    {
+      "error_code": "exact error_code from input static findings",
+      "line_number": <integer >= 1 or null>,
+      "is_relevant": true | false,
+      "explanation": "Technical implication of the static finding.",
+      "suggested_fix": "Practical fix for the issue.",
+      "disagreement_note": "Required if is_relevant is false, else null."
+    }
+  ],
+  "additional_findings": [
+    {
+      "severity": "Critical" | "High" | "Medium" | "Low",
+      "category": "Logical Bug" | "Runtime Error" | "Edge Case" | "Code Quality" | "Readability" | "Performance" | "Security",
+      "line_number": <integer >= 1 or null>,
+      "explanation": "Clear explanation of the additional issue.",
+      "suggested_fix": "Practical fix."
+    }
+  ],
+  "improved_code": "Full improved Python code as a string."
+}"""
+
+
+def build_hybrid_review_user_prompt(
+    code: str,
+    static_findings: list[StaticFinding],
+    filename: str | None = None,
+) -> str:
+    """Build user prompt containing line-numbered code and serialized static findings."""
+    numbered_code = format_code_with_line_numbers(code)
+    header = "Review the following Python code"
+    if filename:
+        header += f" (filename: {filename})"
+
+    serialized_findings = [
+        {
+            "tool": f.tool,
+            "error_code": f.error_code,
+            "category": f.category,
+            "severity": f.severity.value,
+            "line_number": f.line_number,
+            "description": f.description,
+        }
+        for f in static_findings
+    ]
+
+    return (
+        f"{header}.\n\n"
+        f"Static analysis findings:\n```json\n{json.dumps(serialized_findings, indent=2)}\n```\n\n"
+        f"Source code (1-based line numbers on the left):\n```python\n{numbered_code}\n```"
+    )

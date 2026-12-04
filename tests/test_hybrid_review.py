@@ -1,0 +1,307 @@
+"""Integration tests for Phase 3 Hybrid Review Engine."""
+
+from collections.abc import AsyncIterator
+import json
+from unittest.mock import MagicMock
+
+import httpx
+import openai
+import pytest_asyncio
+
+from app.api.dependencies import get_hybrid_llm_client
+from app.core.config import Settings, get_settings
+from app.main import create_app
+from app.services.hybrid_llm_client import OpenAIHybridReviewClient
+from tests.conftest import make_chat_completion, make_httpx2_request
+
+
+@pytest_asyncio.fixture
+async def hybrid_api_client(
+    test_settings: Settings, mock_openai_sdk: MagicMock
+) -> AsyncIterator[httpx.AsyncClient]:
+    """Async HTTPX client wired to the FastAPI app with mocked hybrid OpenAI SDK."""
+    app = create_app()
+    hybrid_client = OpenAIHybridReviewClient(
+        settings=test_settings,
+        client=mock_openai_sdk,
+    )
+    app.dependency_overrides[get_settings] = lambda: test_settings
+    app.dependency_overrides[get_hybrid_llm_client] = lambda: hybrid_client
+
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(
+        transport=transport, base_url="http://test"
+    ) as client:
+        yield client
+
+    app.dependency_overrides.clear()
+
+
+def _hybrid_ai_payload(**overrides: object) -> str:
+    payload: dict[str, object] = {
+        "summary": "Consolidated review completed.",
+        "static_assessments": [],
+        "additional_findings": [],
+        "improved_code": "def add(a: int, b: int) -> int:\n    return a + b\n",
+    }
+    payload.update(overrides)
+    return json.dumps(payload)
+
+
+async def test_hybrid_clean_code(
+    hybrid_api_client: httpx.AsyncClient, mock_openai_sdk: MagicMock
+) -> None:
+    """Clean Python code yields 0 findings and a deterministic score of 100."""
+    clean_code = (
+        '"""Arithmetic helpers."""\n\n\n'
+        "def add(a: int, b: int) -> int:\n"
+        '    """Add two integers."""\n'
+        "    return a + b\n"
+    )
+    mock_openai_sdk.chat.completions.create.return_value = make_chat_completion(
+        _hybrid_ai_payload(
+            summary="Code is clean and well-typed.",
+            improved_code=clean_code,
+        )
+    )
+
+    response = await hybrid_api_client.post(
+        "/api/v1/hybrid-review", json={"code": clean_code}
+    )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["quality_score"] == 100
+    assert body["total_findings"] == 0
+    assert body["findings"] == []
+    assert body["ai_analysis_status"] == "completed"
+    assert body["score_breakdown"]["base_score"] == 100
+    assert len(body["analysis_limitations"]) >= 2
+
+
+async def test_hybrid_static_only_findings(
+    hybrid_api_client: httpx.AsyncClient, mock_openai_sdk: MagicMock
+) -> None:
+    """Static findings are preserved and verified without extra AI-only findings."""
+    code = (
+        '"""Unused import sample."""\n\n'
+        "import os\n\n\n"
+        "def ping() -> str:\n"
+        '    """Return pong."""\n'
+        '    return "pong"\n'
+    )
+    mock_openai_sdk.chat.completions.create.return_value = make_chat_completion(
+        _hybrid_ai_payload(
+            summary="Detected an unused import.",
+            static_assessments=[
+                {
+                    "error_code": "AST001",
+                    "line_number": 3,
+                    "is_relevant": True,
+                    "explanation": "os is imported but never referenced.",
+                    "suggested_fix": "Remove 'import os'.",
+                    "disagreement_note": None,
+                }
+            ],
+            improved_code='"""Unused import sample."""\n\n\ndef ping() -> str:\n    """Return pong."""\n    return "pong"\n',
+        )
+    )
+
+    response = await hybrid_api_client.post(
+        "/api/v1/hybrid-review", json={"code": code}
+    )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["total_findings"] == 1
+    finding = body["findings"][0]
+    assert finding["source"] == "Static Analysis"
+    assert finding["confirmed"] is True
+    assert finding["ai_verification"] == "Confirmed"
+    # Medium static finding = 7 deduction -> 93
+    assert body["quality_score"] == 93
+
+
+async def test_hybrid_ai_only_findings(
+    hybrid_api_client: httpx.AsyncClient, mock_openai_sdk: MagicMock
+) -> None:
+    """AI-only logical bugs are marked as AI Analysis and unconfirmed suggestions."""
+    code = (
+        '"""Discount helper."""\n\n\n'
+        "def apply_discount(price: float, percent: float) -> float:\n"
+        '    """Apply percentage discount."""\n'
+        "    return price - percent\n"
+    )
+    mock_openai_sdk.chat.completions.create.return_value = make_chat_completion(
+        _hybrid_ai_payload(
+            summary="Detected a logical bug in discount calculation.",
+            additional_findings=[
+                {
+                    "severity": "High",
+                    "category": "Logical Bug",
+                    "line_number": 6,
+                    "explanation": "Subtracts percent directly instead of price * (percent / 100).",
+                    "suggested_fix": "Compute price * (1 - percent / 100).",
+                }
+            ],
+            improved_code='"""Discount helper."""\n\n\ndef apply_discount(price: float, percent: float) -> float:\n    """Apply percentage discount."""\n    return price * (1 - percent / 100)\n',
+        )
+    )
+
+    response = await hybrid_api_client.post(
+        "/api/v1/hybrid-review", json={"code": code}
+    )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["total_findings"] == 1
+    finding = body["findings"][0]
+    assert finding["source"] == "AI Analysis"
+    assert finding["confirmed"] is False
+    assert finding["ai_verification"] == "AI Suggestion"
+    # High AI finding = 15 * 0.75 = 11.25 -> round(100 - 11.25) = 89
+    assert body["quality_score"] == 89
+
+
+async def test_hybrid_overlapping_findings_deduplicated(
+    hybrid_api_client: httpx.AsyncClient, mock_openai_sdk: MagicMock
+) -> None:
+    """AI finding duplicating a static finding on the same line/category is deduplicated."""
+    code = (
+        '"""Unused import overlap sample."""\n\n'
+        "import sys\n\n\n"
+        "def hello() -> str:\n"
+        '    """Say hello."""\n'
+        '    return "hello"\n'
+    )
+    mock_openai_sdk.chat.completions.create.return_value = make_chat_completion(
+        _hybrid_ai_payload(
+            summary="Unused import detected.",
+            additional_findings=[
+                {
+                    "severity": "Medium",
+                    "category": "Unused Import",
+                    "line_number": 3,
+                    "explanation": "Duplicate report for unused sys import.",
+                    "suggested_fix": "Remove import sys.",
+                }
+            ],
+        )
+    )
+
+    response = await hybrid_api_client.post(
+        "/api/v1/hybrid-review", json={"code": code}
+    )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["total_findings"] == 1
+    assert body["findings"][0]["source"] == "Static Analysis"
+
+
+async def test_hybrid_conflicting_findings_never_discard_static(
+    hybrid_api_client: httpx.AsyncClient, mock_openai_sdk: MagicMock
+) -> None:
+    """Static findings are preserved as Disputed even when the LLM disagrees."""
+    code = (
+        '"""Token constant."""\n\n'
+        'API_TOKEN = "placeholder_not_real"\n'
+    )
+    mock_openai_sdk.chat.completions.create.return_value = make_chat_completion(
+        _hybrid_ai_payload(
+            summary="AI disagrees with hardcoded credential warning.",
+            static_assessments=[
+                {
+                    "error_code": "B105",
+                    "line_number": 3,
+                    "is_relevant": False,
+                    "explanation": "Appears to be a test placeholder.",
+                    "suggested_fix": "Verify whether this is a test fixture or real secret.",
+                    "disagreement_note": "Placeholder string in test context.",
+                }
+            ],
+        )
+    )
+
+    response = await hybrid_api_client.post(
+        "/api/v1/hybrid-review", json={"code": code}
+    )
+
+    assert response.status_code == 200
+    body = response.json()
+    bandit_findings = [f for f in body["findings"] if f["error_code"] == "B105"]
+    assert len(bandit_findings) == 1
+    assert bandit_findings[0]["source"] == "Static Analysis"
+    assert bandit_findings[0]["confirmed"] is True
+    assert bandit_findings[0]["ai_verification"] == "Disputed"
+    assert bandit_findings[0]["disagreement_note"] == "Placeholder string in test context."
+
+
+async def test_hybrid_multiple_issues_grouped_and_scored(
+    hybrid_api_client: httpx.AsyncClient, mock_openai_sdk: MagicMock
+) -> None:
+    """Multiple static + AI findings are grouped by severity/category and scored deterministically."""
+    code = (
+        "import json\n"
+        "def process(items=[]):\n"
+        "    return eval(items[0])\n"
+    )
+    mock_openai_sdk.chat.completions.create.return_value = make_chat_completion(
+        _hybrid_ai_payload(
+            summary="Multiple critical and structural issues found.",
+            additional_findings=[
+                {
+                    "severity": "Medium",
+                    "category": "Edge Case",
+                    "line_number": 3,
+                    "explanation": "items[0] raises IndexError on empty list.",
+                    "suggested_fix": "Check if items is non-empty.",
+                }
+            ],
+        )
+    )
+
+    response = await hybrid_api_client.post(
+        "/api/v1/hybrid-review", json={"code": code}
+    )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["total_findings"] >= 4
+    assert "Static Analysis" in {f["source"] for f in body["findings"]}
+    assert "AI Analysis" in {f["source"] for f in body["findings"]}
+    assert "Edge Case" in body["findings_by_category"]
+    assert "Security" in body["findings_by_category"]
+    assert "High" in body["findings_by_severity"]
+    assert "Medium" in body["findings_by_severity"]
+    assert 0 <= body["quality_score"] < 100
+
+
+async def test_hybrid_malformed_or_failed_ai_degrades_gracefully(
+    hybrid_api_client: httpx.AsyncClient, mock_openai_sdk: MagicMock
+) -> None:
+    """Malformed JSON or OpenAI failures fall back to deterministic static findings."""
+    code = 'DB_PASS = "secret123"\n'
+
+    for bad_behavior in (
+        make_chat_completion("Not JSON"),
+        make_chat_completion(json.dumps({"summary": "Missing fields"})),
+        openai.APITimeoutError(request=make_httpx2_request()),
+    ):
+        if isinstance(bad_behavior, Exception):
+            mock_openai_sdk.chat.completions.create.side_effect = bad_behavior
+            mock_openai_sdk.chat.completions.create.return_value = None
+        else:
+            mock_openai_sdk.chat.completions.create.side_effect = None
+            mock_openai_sdk.chat.completions.create.return_value = bad_behavior
+
+        response = await hybrid_api_client.post(
+            "/api/v1/hybrid-review", json={"code": code}
+        )
+
+        assert response.status_code == 200
+        body = response.json()
+        assert body["ai_analysis_status"] == "degraded"
+        assert body["total_findings"] >= 1
+        assert all(f["source"] == "Static Analysis" for f in body["findings"])
+        assert any("malformed" in lim or "unavailable" in lim for lim in body["analysis_limitations"])

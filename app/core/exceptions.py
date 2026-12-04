@@ -59,3 +59,31 @@ class MalformedAIResponseError(CodeReviewerError):
 
     status_code = 502
     error_code = "malformed_ai_response"
+
+
+class GitHubRepositoryNotFoundError(CodeReviewerError):
+    """Raised when the requested public GitHub repository does not exist."""
+
+    status_code = 404
+    error_code = "github_repo_not_found"
+
+
+class GitHubRateLimitError(CodeReviewerError):
+    """Raised when GitHub REST API rate limits are exceeded."""
+
+    status_code = 429
+    error_code = "github_rate_limit"
+
+
+class GitHubInvalidSelectionError(CodeReviewerError):
+    """Raised when selected repository files are unsupported or exceed limits."""
+
+    status_code = 422
+    error_code = "github_invalid_selection"
+
+
+class GitHubServiceError(CodeReviewerError):
+    """Raised when GitHub API communication fails or repository is unsupported."""
+
+    status_code = 502
+    error_code = "github_service_error"

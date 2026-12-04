@@ -26,6 +26,11 @@ class Settings(BaseSettings):
 
     max_code_length: int = Field(default=50000, ge=100, le=200000)
 
+    github_api_base_url: str = Field(default="https://api.github.com")
+    github_timeout_seconds: float = Field(default=15.0, gt=0)
+    github_max_files: int = Field(default=10, ge=1, le=50)
+    github_max_file_size_bytes: int = Field(default=100_000, ge=1024, le=1_000_000)
+
 
 @lru_cache
 def get_settings() -> Settings:

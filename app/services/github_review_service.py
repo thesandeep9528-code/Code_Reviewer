@@ -1,0 +1,295 @@
+"""Repository-level code review orchestration using GitHubClient and HybridReviewService."""
+
+import logging
+from pathlib import PurePosixPath
+
+from app.core.config import Settings
+from app.core.exceptions import (
+    GitHubInvalidSelectionError,
+    GitHubRepositoryNotFoundError,
+    GitHubServiceError,
+)
+from app.schemas.github_review import (
+    FileReviewResult,
+    GitHubReviewRequest,
+    GitHubReviewResponse,
+    ProblematicFileSummary,
+    SkippedFile,
+    parse_github_repo_url,
+)
+from app.schemas.hybrid_review import HybridReviewRequest
+from app.schemas.review import IssueSeverity
+from app.services.github_client import GitHubClient
+from app.services.hybrid_review_service import HybridReviewService
+
+logger = logging.getLogger(__name__)
+
+_IGNORED_DIR_NAMES = {
+    ".git",
+    "venv",
+    ".venv",
+    "env",
+    ".env",
+    "virtualenv",
+    "node_modules",
+    "__pycache__",
+    ".pytest_cache",
+    ".mypy_cache",
+    ".ruff_cache",
+    ".tox",
+    ".nox",
+    "build",
+    "dist",
+    "eggs",
+    ".eggs",
+    "site-packages",
+    "target",
+    "out",
+}
+
+_GENERATED_FILE_SUFFIXES = (
+    "_pb2.py",
+    "_pb2_grpc.py",
+    ".min.py",
+)
+
+
+class GitHubReviewService:
+    """Orchestrates public GitHub repository inspection and file-level hybrid reviews."""
+
+    def __init__(
+        self,
+        settings: Settings,
+        github_client: GitHubClient,
+        hybrid_review_service: HybridReviewService,
+    ) -> None:
+        self._settings = settings
+        self._github_client = github_client
+        self._hybrid_review_service = hybrid_review_service
+
+    async def review_repository(
+        self, request: GitHubReviewRequest
+    ) -> GitHubReviewResponse:
+        """Fetch repository tree, filter supported Python files, and review selected files."""
+        owner, repo_name = parse_github_repo_url(request.repo_url)
+        repo_info = await self._github_client.fetch_repository_info(owner, repo_name)
+        raw_tree = await self._github_client.fetch_file_tree(
+            owner, repo_name, repo_info.default_branch
+        )
+
+        supported_entries, skipped_files = self._filter_tree(raw_tree)
+        supported_paths = [path for path, _ in supported_entries]
+        size_by_path = dict(supported_entries)
+
+        files_to_review = self._select_files(
+            supported_paths=supported_paths,
+            selected_files=request.selected_files,
+            skipped_files=skipped_files,
+        )
+
+        file_results: list[FileReviewResult] = []
+        for file_path in files_to_review:
+            try:
+                content = await self._github_client.fetch_file_content(
+                    owner, repo_name, repo_info.default_branch, file_path
+                )
+            except (GitHubRepositoryNotFoundError, GitHubServiceError) as exc:
+                logger.warning("Skipping inaccessible file %s: %s", file_path, exc.message)
+                skipped_files.append(
+                    SkippedFile(file_path=file_path, reason=exc.message)
+                )
+                continue
+
+            if not content.strip():
+                skipped_files.append(
+                    SkippedFile(file_path=file_path, reason="Empty Python file.")
+                )
+                continue
+
+            if len(content) > self._settings.max_code_length:
+                skipped_files.append(
+                    SkippedFile(
+                        file_path=file_path,
+                        reason=f"File character length exceeds max_code_length ({self._settings.max_code_length}).",
+                    )
+                )
+                continue
+
+            review = await self._hybrid_review_service.review_code(
+                HybridReviewRequest(
+                    code=content,
+                    language="python",
+                    filename=file_path,
+                )
+            )
+            file_results.append(
+                FileReviewResult(
+                    file_path=file_path,
+                    size_bytes=size_by_path.get(file_path, len(content.encode("utf-8"))),
+                    review=review,
+                )
+            )
+
+        return self._build_repository_report(
+            repo_info=repo_info,
+            supported_paths=supported_paths,
+            file_results=file_results,
+            skipped_files=skipped_files,
+        )
+
+    def _filter_tree(
+        self, raw_tree: list[dict[str, object]]
+    ) -> tuple[list[tuple[str, int]], list[SkippedFile]]:
+        """Identify supported Python files while ignoring caches, venvs, binaries, and large generated files."""
+        supported: list[tuple[str, int]] = []
+        skipped: list[SkippedFile] = []
+
+        for entry in raw_tree:
+            if entry.get("type") != "blob":
+                continue
+            path = entry.get("path")
+            if not isinstance(path, str) or not path:
+                continue
+
+            posix_path = PurePosixPath(path)
+            if self._is_ignored_directory(posix_path):
+                continue
+
+            if posix_path.suffix != ".py":
+                continue
+
+            if path.endswith(_GENERATED_FILE_SUFFIXES):
+                skipped.append(
+                    SkippedFile(file_path=path, reason="Generated Python file ignored.")
+                )
+                continue
+
+            raw_size = entry.get("size")
+            size_bytes = raw_size if isinstance(raw_size, int) and raw_size >= 0 else 0
+            if size_bytes > self._settings.github_max_file_size_bytes:
+                skipped.append(
+                    SkippedFile(
+                        file_path=path,
+                        reason=(
+                            f"File size ({size_bytes} bytes) exceeds limit "
+                            f"({self._settings.github_max_file_size_bytes} bytes)."
+                        ),
+                    )
+                )
+                continue
+
+            supported.append((path, size_bytes))
+
+        supported.sort(key=lambda item: item[0])
+        return supported, skipped
+
+    def _select_files(
+        self,
+        *,
+        supported_paths: list[str],
+        selected_files: list[str] | None,
+        skipped_files: list[SkippedFile],
+    ) -> list[str]:
+        """Validate user-selected files or select up to github_max_files automatically."""
+        supported_set = set(supported_paths)
+
+        if selected_files is not None:
+            deduped = list(dict.fromkeys(selected_files))
+            if len(deduped) > self._settings.github_max_files:
+                raise GitHubInvalidSelectionError(
+                    f"Selected {len(deduped)} files, exceeding maximum limit of "
+                    f"{self._settings.github_max_files} files."
+                )
+            invalid = [path for path in deduped if path not in supported_set]
+            if invalid:
+                raise GitHubInvalidSelectionError(
+                    f"Unsupported or missing Python file(s) in selection: {', '.join(invalid)}"
+                )
+            return deduped
+
+        if len(supported_paths) > self._settings.github_max_files:
+            for extra_path in supported_paths[self._settings.github_max_files :]:
+                skipped_files.append(
+                    SkippedFile(
+                        file_path=extra_path,
+                        reason=f"Skipped due to github_max_files limit ({self._settings.github_max_files}).",
+                    )
+                )
+        return supported_paths[: self._settings.github_max_files]
+
+    @staticmethod
+    def _is_ignored_directory(path: PurePosixPath) -> bool:
+        for part in path.parts[:-1]:
+            if part in _IGNORED_DIR_NAMES or part.endswith(".egg-info"):
+                return True
+        return False
+
+    @staticmethod
+    def _build_repository_report(
+        *,
+        repo_info: object,
+        supported_paths: list[str],
+        file_results: list[FileReviewResult],
+        skipped_files: list[SkippedFile],
+    ) -> GitHubReviewResponse:
+        severity_distribution: dict[str, int] = {
+            IssueSeverity.CRITICAL.value: 0,
+            IssueSeverity.HIGH.value: 0,
+            IssueSeverity.MEDIUM.value: 0,
+            IssueSeverity.LOW.value: 0,
+        }
+        total_findings = 0
+        problematic: list[ProblematicFileSummary] = []
+
+        for result in file_results:
+            total_findings += result.review.total_findings
+            high_or_critical = 0
+            for finding in result.review.findings:
+                sev_key = finding.severity.value
+                severity_distribution[sev_key] = severity_distribution.get(sev_key, 0) + 1
+                if finding.severity in {IssueSeverity.CRITICAL, IssueSeverity.HIGH}:
+                    high_or_critical += 1
+            problematic.append(
+                ProblematicFileSummary(
+                    file_path=result.file_path,
+                    quality_score=result.review.quality_score,
+                    total_findings=result.review.total_findings,
+                    high_or_critical_findings=high_or_critical,
+                )
+            )
+
+        problematic.sort(
+            key=lambda item: (
+                item.quality_score,
+                -item.high_or_critical_findings,
+                -item.total_findings,
+                item.file_path,
+            )
+        )
+
+        if file_results:
+            overall_score = round(
+                sum(r.review.quality_score for r in file_results) / len(file_results)
+            )
+        else:
+            overall_score = 100
+
+        summary = (
+            f"Analyzed {len(file_results)} of {len(supported_paths)} supported Python file(s) "
+            f"in {repo_info.full_name} (branch '{repo_info.default_branch}'). "
+            f"Detected {total_findings} total finding(s) with an overall quality score of {overall_score}/100."
+        )
+
+        return GitHubReviewResponse(
+            repository=repo_info,
+            total_supported_files=len(supported_paths),
+            supported_files=supported_paths,
+            files_analyzed=len(file_results),
+            skipped_files=skipped_files,
+            total_findings=total_findings,
+            severity_distribution=severity_distribution,
+            most_problematic_files=problematic,
+            file_results=file_results,
+            overall_quality_score=overall_score,
+            repository_summary=summary,
+        )

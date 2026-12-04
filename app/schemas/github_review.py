@@ -1,0 +1,128 @@
+"""Schemas for Phase 4 public GitHub repository code review."""
+
+import re
+from urllib.parse import urlparse
+
+from pydantic import BaseModel, Field, field_validator
+
+from app.schemas.hybrid_review import HybridReviewResponse
+
+_SEGMENT_RE = re.compile(r"^[A-Za-z0-9._-]+$")
+
+
+def parse_github_repo_url(url: str) -> tuple[str, str]:
+    """Validate and extract (owner, repo) from a public GitHub HTTPS URL."""
+    cleaned = url.strip()
+    if not cleaned:
+        raise ValueError("GitHub repository URL must not be empty.")
+
+    parsed = urlparse(cleaned)
+    if parsed.scheme != "https" or parsed.netloc.lower() != "github.com":
+        raise ValueError(
+            "Only HTTPS GitHub repository URLs (https://github.com/owner/repo) are supported."
+        )
+
+    parts = [p for p in parsed.path.strip("/").split("/") if p]
+    if len(parts) != 2:
+        raise ValueError(
+            "Invalid GitHub repository URL format. Expected https://github.com/owner/repo."
+        )
+
+    owner, repo = parts[0], parts[1]
+    if repo.endswith(".git"):
+        repo = repo[:-4]
+
+    if not owner or not repo or not _SEGMENT_RE.match(owner) or not _SEGMENT_RE.match(repo):
+        raise ValueError("Invalid GitHub owner or repository name.")
+
+    return owner, repo
+
+
+class GitHubReviewRequest(BaseModel):
+    """Input payload for reviewing a public GitHub repository."""
+
+    repo_url: str = Field(
+        ...,
+        description="Public GitHub repository URL (https://github.com/owner/repo).",
+    )
+    selected_files: list[str] | None = Field(
+        default=None,
+        description="Optional list of relative Python file paths to review.",
+    )
+
+    @field_validator("repo_url")
+    @classmethod
+    def validate_repo_url(cls, value: str) -> str:
+        """Validate GitHub repository URL format."""
+        parse_github_repo_url(value)
+        return value.strip()
+
+    @field_validator("selected_files")
+    @classmethod
+    def validate_selected_files(cls, value: list[str] | None) -> list[str] | None:
+        """Normalize and validate non-empty relative file paths when provided."""
+        if value is None:
+            return None
+        cleaned: list[str] = []
+        for item in value:
+            path = item.strip().lstrip("/")
+            if not path:
+                raise ValueError("Selected file paths must not be empty.")
+            cleaned.append(path)
+        if not cleaned:
+            raise ValueError("selected_files must contain at least one file path when provided.")
+        return cleaned
+
+
+class RepositoryInfo(BaseModel):
+    """Metadata about the analyzed GitHub repository."""
+
+    owner: str
+    name: str
+    full_name: str
+    html_url: str
+    default_branch: str
+    description: str | None = None
+    private: bool = False
+
+
+class SkippedFile(BaseModel):
+    """Represents a file skipped due to size, binary content, or fetch failure."""
+
+    file_path: str
+    reason: str
+
+
+class FileReviewResult(BaseModel):
+    """Consolidated hybrid review result for a single repository file."""
+
+    file_path: str
+    size_bytes: int = Field(ge=0)
+    review: HybridReviewResponse
+
+
+class ProblematicFileSummary(BaseModel):
+    """Summary entry for ranking the most problematic files in the repository."""
+
+    file_path: str
+    quality_score: int = Field(ge=0, le=100)
+    total_findings: int = Field(ge=0)
+    high_or_critical_findings: int = Field(ge=0)
+
+
+class GitHubReviewResponse(BaseModel):
+    """Repository-level consolidated code review report."""
+
+    repository: RepositoryInfo
+    total_supported_files: int = Field(ge=0)
+    supported_files: list[str] = Field(default_factory=list)
+    files_analyzed: int = Field(ge=0)
+    skipped_files: list[SkippedFile] = Field(default_factory=list)
+    total_findings: int = Field(ge=0)
+    severity_distribution: dict[str, int] = Field(default_factory=dict)
+    most_problematic_files: list[ProblematicFileSummary] = Field(
+        default_factory=list
+    )
+    file_results: list[FileReviewResult] = Field(default_factory=list)
+    overall_quality_score: int = Field(ge=0, le=100)
+    repository_summary: str

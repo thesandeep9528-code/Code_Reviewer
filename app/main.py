@@ -5,7 +5,9 @@ import logging
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
+from app.api.routes.github_review import router as github_review_router
 from app.api.routes.health import router as health_router
+from app.api.routes.hybrid_review import router as hybrid_review_router
 from app.api.routes.review import router as review_router
 from app.api.routes.static_review import router as static_review_router
 from app.core.config import get_settings
@@ -29,6 +31,8 @@ def create_app() -> FastAPI:
     application.include_router(health_router)
     application.include_router(review_router)
     application.include_router(static_review_router)
+    application.include_router(hybrid_review_router)
+    application.include_router(github_review_router)
 
     @application.exception_handler(CodeReviewerError)
     async def handle_domain_error(
