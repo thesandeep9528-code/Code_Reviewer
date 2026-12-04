@@ -54,6 +54,18 @@ class GitHubFilesRequest(BaseModel):
         return value.strip()
 
 
+class RepositoryInfo(BaseModel):
+    """Metadata about the analyzed GitHub repository."""
+
+    owner: str
+    name: str
+    full_name: str
+    html_url: str
+    default_branch: str
+    description: str | None = None
+    private: bool = False
+
+
 class GitHubFilesResponse(BaseModel):
     """Supported Python files discovered in a public GitHub repository."""
 
@@ -97,18 +109,6 @@ class GitHubReviewRequest(BaseModel):
         if not cleaned:
             raise ValueError("selected_files must contain at least one file path when provided.")
         return cleaned
-
-
-class RepositoryInfo(BaseModel):
-    """Metadata about the analyzed GitHub repository."""
-
-    owner: str
-    name: str
-    full_name: str
-    html_url: str
-    default_branch: str
-    description: str | None = None
-    private: bool = False
 
 
 class SkippedFile(BaseModel):
