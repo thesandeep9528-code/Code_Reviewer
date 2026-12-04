@@ -1,0 +1,181 @@
+[
+  {
+    "id": "clean_01",
+    "group": "Clean Code",
+    "description": "Well-typed arithmetic function with docstring",
+    "code": "\"\"\"Arithmetic utilities.\"\"\"\n\n\ndef add_numbers(a: int, b: int) -> int:\n    \"\"\"Return the sum of two integers.\"\"\"\n    return a + b\n",
+    "expected_findings": []
+  },
+  {
+    "id": "clean_02",
+    "group": "Clean Code",
+    "description": "Clean dictionary lookup with explicit default",
+    "code": "\"\"\"Config lookup helper.\"\"\"\n\n\ndef get_port(config: dict[str, int], default: int = 8000) -> int:\n    \"\"\"Return configured port or default.\"\"\"\n    return config.get(\"port\", default)\n",
+    "expected_findings": []
+  },
+  {
+    "id": "logic_01",
+    "group": "Logical Bug",
+    "description": "Off-by-one loop skips first element in sum",
+    "code": "\"\"\"List summation helper.\"\"\"\n\n\ndef sum_all(numbers: list[int]) -> int:\n    \"\"\"Sum all numbers in the list.\"\"\"\n    total = 0\n    for idx in range(1, len(numbers)):\n        total += numbers[idx]\n    return total\n",
+    "expected_findings": [
+      {
+        "category": "Logical Bug",
+        "line_number": 7,
+        "description": "Loop starts at index 1 instead of 0, skipping the first element."
+      }
+    ]
+  },
+  {
+    "id": "logic_02",
+    "group": "Logical Bug",
+    "description": "Discount calculation subtracts percent instead of percentage of price",
+    "code": "\"\"\"Pricing helper.\"\"\"\n\n\ndef apply_discount(price: float, percent: float) -> float:\n    \"\"\"Apply percentage discount to price.\"\"\"\n    return price - percent\n",
+    "expected_findings": [
+      {
+        "category": "Logical Bug",
+        "line_number": 6,
+        "description": "Subtracts percent directly instead of price * (percent / 100)."
+      }
+    ]
+  },
+  {
+    "id": "runtime_01",
+    "group": "Runtime Error",
+    "description": "Unguarded division by len(values) raises ZeroDivisionError on empty input",
+    "code": "\"\"\"Average calculator.\"\"\"\n\n\ndef average(values: list[float]) -> float:\n    \"\"\"Calculate arithmetic mean.\"\"\"\n    return sum(values) / len(values)\n",
+    "expected_findings": [
+      {
+        "category": "Runtime Error",
+        "line_number": 6,
+        "description": "Division by len(values) raises ZeroDivisionError when values is empty."
+      }
+    ]
+  },
+  {
+    "id": "security_01",
+    "group": "Security",
+    "description": "Hardcoded database password and eval usage",
+    "code": "\"\"\"Unsafe config and expression evaluator.\"\"\"\n\nDB_PASSWORD = \"prod_secret_12345\"\n\n\ndef evaluate(expr: str) -> object:\n    \"\"\"Evaluate user expression.\"\"\"\n    return eval(expr)\n",
+    "expected_findings": [
+      {
+        "category": "Security",
+        "line_number": 3,
+        "description": "Hardcoded password literal in source code."
+      },
+      {
+        "category": "Security",
+        "line_number": 8,
+        "description": "Unsafe use of eval() on untrusted string input."
+      }
+    ]
+  },
+  {
+    "id": "security_02",
+    "group": "Security",
+    "description": "Subprocess call with shell=True",
+    "code": "\"\"\"Command runner.\"\"\"\n\nimport subprocess\n\n\ndef list_dir(path: str) -> str:\n    \"\"\"List directory contents.\"\"\"\n    return subprocess.check_output(f\"ls {path}\", shell=True, text=True)\n",
+    "expected_findings": [
+      {
+        "category": "Security",
+        "line_number": 8,
+        "description": "Command injection risk from subprocess with shell=True and interpolated input."
+      }
+    ]
+  },
+  {
+    "id": "perf_01",
+    "group": "Performance",
+    "description": "Quadratic nested loop for duplicate detection",
+    "code": "\"\"\"Duplicate checker.\"\"\"\n\n\ndef has_duplicate(items: list[int]) -> bool:\n    \"\"\"Return True if items contains duplicates.\"\"\"\n    for i, first in enumerate(items):\n        for j, second in enumerate(items):\n            if i != j and first == second:\n                return True\n    return False\n",
+    "expected_findings": [
+      {
+        "category": "Performance",
+        "line_number": 7,
+        "description": "Nested O(n^2) loop for duplicate detection; a set check is O(n)."
+      }
+    ]
+  },
+  {
+    "id": "edge_01",
+    "group": "Edge Case",
+    "description": "Direct index access and missing None guard on dict lookup",
+    "code": "\"\"\"User profile extractor.\"\"\"\n\n\ndef first_initial(users: list[dict[str, str]]) -> str:\n    \"\"\"Return uppercase initial of first user's name.\"\"\"\n    name = users[0].get(\"name\")\n    return name.upper()[0]\n",
+    "expected_findings": [
+      {
+        "category": "Edge Case",
+        "line_number": 6,
+        "description": "users[0] fails with IndexError if users is empty."
+      },
+      {
+        "category": "Edge Case",
+        "line_number": 7,
+        "description": "name may be None or empty string, causing AttributeError or IndexError."
+      }
+    ]
+  },
+  {
+    "id": "quality_01",
+    "group": "Code Quality",
+    "description": "Unused import and mutable default argument",
+    "code": "\"\"\"Queue helper.\"\"\"\n\nimport os\n\n\ndef append_item(item: str, bucket: list[str] = []) -> list[str]:\n    \"\"\"Append item to bucket.\"\"\"\n    bucket.append(item)\n    return bucket\n",
+    "expected_findings": [
+      {
+        "category": "Code Quality",
+        "line_number": 3,
+        "description": "Unused import 'os'."
+      },
+      {
+        "category": "Code Quality",
+        "line_number": 6,
+        "description": "Mutable default argument list '[]' shared across calls."
+      }
+    ]
+  },
+  {
+    "id": "multi_01",
+    "group": "Multiple Issues",
+    "description": "Unused import, bare except, and unguarded division",
+    "code": "\"\"\"Ratio calculator.\"\"\"\n\nimport sys\n\n\ndef safe_ratio(a: float, b: float) -> float:\n    \"\"\"Compute a / b.\"\"\"\n    try:\n        return a / b\n    except:\n        return 0.0\n",
+    "expected_findings": [
+      {
+        "category": "Code Quality",
+        "line_number": 3,
+        "description": "Unused import 'sys'."
+      },
+      {
+        "category": "Edge Case",
+        "line_number": 9,
+        "description": "Division by zero relies on catching all exceptions."
+      },
+      {
+        "category": "Code Quality",
+        "line_number": 10,
+        "description": "Bare except catches SystemExit and KeyboardInterrupt."
+      }
+    ]
+  },
+  {
+    "id": "multi_02",
+    "group": "Multiple Issues",
+    "description": "Hardcoded token, unused variable, and eval",
+    "code": "\"\"\"Token evaluator.\"\"\"\n\nAPI_KEY = \"sk-hardcoded-demo-key\"\n\n\ndef run_task(payload: str) -> object:\n    \"\"\"Evaluate payload.\"\"\"\n    temp_flag = True\n    return eval(payload)\n",
+    "expected_findings": [
+      {
+        "category": "Security",
+        "line_number": 3,
+        "description": "Hardcoded API key."
+      },
+      {
+        "category": "Code Quality",
+        "line_number": 8,
+        "description": "Unused local variable 'temp_flag'."
+      },
+      {
+        "category": "Security",
+        "line_number": 9,
+        "description": "Unsafe eval() call."
+      }
+    ]
+  }
+]

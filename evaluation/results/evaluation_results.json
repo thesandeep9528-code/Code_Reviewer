@@ -1,0 +1,1149 @@
+{
+  "dataset_path": "dataset.json",
+  "model": "gpt-4o-mini",
+  "total_samples": 12,
+  "summaries": [
+    {
+      "approach": "AI-only",
+      "total_samples": 12,
+      "clean_samples": 2,
+      "clean_samples_with_fp": 1,
+      "tp": 12,
+      "fp": 2,
+      "fn": 5,
+      "precision": 0.8571,
+      "recall": 0.7059,
+      "f1_score": 0.7742,
+      "false_positive_rate": 0.5,
+      "category_accuracy": {
+        "Code Quality": 0.4,
+        "Edge Case": 0.6667,
+        "Logical Bug": 1.0,
+        "Performance": 1.0,
+        "Runtime Error": 1.0,
+        "Security": 0.8
+      },
+      "avg_ai_latency_ms": 4721.71,
+      "avg_static_latency_ms": 0.0,
+      "avg_total_latency_ms": 4721.71,
+      "avg_prompt_tokens": 629.92,
+      "avg_completion_tokens": 214.33,
+      "avg_total_tokens": 844.25,
+      "estimated_total_cost_usd": 0.002677
+    },
+    {
+      "approach": "Static-only",
+      "total_samples": 12,
+      "clean_samples": 2,
+      "clean_samples_with_fp": 0,
+      "tp": 9,
+      "fp": 1,
+      "fn": 8,
+      "precision": 0.9,
+      "recall": 0.5294,
+      "f1_score": 0.6667,
+      "false_positive_rate": 0.0,
+      "category_accuracy": {
+        "Code Quality": 1.0,
+        "Edge Case": 0.0,
+        "Logical Bug": 0.0,
+        "Performance": 0.0,
+        "Runtime Error": 0.0,
+        "Security": 0.8
+      },
+      "avg_ai_latency_ms": 0.0,
+      "avg_static_latency_ms": 2555.5,
+      "avg_total_latency_ms": 2555.5,
+      "avg_prompt_tokens": 0.0,
+      "avg_completion_tokens": 0.0,
+      "avg_total_tokens": 0.0,
+      "estimated_total_cost_usd": 0.0
+    },
+    {
+      "approach": "Combined Hybrid",
+      "total_samples": 12,
+      "clean_samples": 2,
+      "clean_samples_with_fp": 1,
+      "tp": 15,
+      "fp": 2,
+      "fn": 2,
+      "precision": 0.8824,
+      "recall": 0.8824,
+      "f1_score": 0.8824,
+      "false_positive_rate": 0.5,
+      "category_accuracy": {
+        "Code Quality": 1.0,
+        "Edge Case": 0.6667,
+        "Logical Bug": 1.0,
+        "Performance": 1.0,
+        "Runtime Error": 1.0,
+        "Security": 0.8
+      },
+      "avg_ai_latency_ms": 4266.55,
+      "avg_static_latency_ms": 3600.6,
+      "avg_total_latency_ms": 7867.15,
+      "avg_prompt_tokens": 601.17,
+      "avg_completion_tokens": 254.58,
+      "avg_total_tokens": 855.75,
+      "estimated_total_cost_usd": 0.002915
+    }
+  ],
+  "experiments": {
+    "ai_only": [
+      {
+        "id": "clean_01",
+        "group": "Clean Code",
+        "expected_findings": [],
+        "predicted_findings": [],
+        "ai_latency_ms": 5691.25,
+        "static_latency_ms": 0.0,
+        "total_latency_ms": 5691.25,
+        "token_usage": {
+          "prompt_tokens": 615,
+          "completion_tokens": 74,
+          "total_tokens": 689
+        },
+        "error": null
+      },
+      {
+        "id": "clean_02",
+        "group": "Clean Code",
+        "expected_findings": [],
+        "predicted_findings": [
+          {
+            "category": "Edge Case",
+            "line_number": 4,
+            "description": "The function does not handle the case where the 'port' key in the config dictionary is present but has a value of None or a non-integer type, which could lead to unexpected behavior.",
+            "source": "AI Analysis"
+          },
+          {
+            "category": "Code Quality",
+            "line_number": 4,
+            "description": "The type hinting using 'dict[str, int]' is only valid in Python 3.9 and later. For compatibility with earlier versions, it should use 'Dict[str, int]' from the typing module.",
+            "source": "AI Analysis"
+          }
+        ],
+        "ai_latency_ms": 7345.1,
+        "static_latency_ms": 0.0,
+        "total_latency_ms": 7345.1,
+        "token_usage": {
+          "prompt_tokens": 625,
+          "completion_tokens": 332,
+          "total_tokens": 957
+        },
+        "error": null
+      },
+      {
+        "id": "logic_01",
+        "group": "Logical Bug",
+        "expected_findings": [
+          {
+            "category": "Logical Bug",
+            "line_number": 7,
+            "description": "Loop starts at index 1 instead of 0, skipping the first element."
+          }
+        ],
+        "predicted_findings": [
+          {
+            "category": "Logical Bug",
+            "line_number": 7,
+            "description": "The loop starts at index 1, which means the first element (index 0) is not included in the summation. This leads to an incorrect total when the list has more than one element.",
+            "source": "AI Analysis"
+          }
+        ],
+        "ai_latency_ms": 5088.95,
+        "static_latency_ms": 0.0,
+        "total_latency_ms": 5088.95,
+        "token_usage": {
+          "prompt_tokens": 644,
+          "completion_tokens": 204,
+          "total_tokens": 848
+        },
+        "error": null
+      },
+      {
+        "id": "logic_02",
+        "group": "Logical Bug",
+        "expected_findings": [
+          {
+            "category": "Logical Bug",
+            "line_number": 6,
+            "description": "Subtracts percent directly instead of price * (percent / 100)."
+          }
+        ],
+        "predicted_findings": [
+          {
+            "category": "Logical Bug",
+            "line_number": 6,
+            "description": "The discount is incorrectly calculated by subtracting the percent directly from the price instead of calculating the percentage of the price to subtract.",
+            "source": "AI Analysis"
+          }
+        ],
+        "ai_latency_ms": 3573.14,
+        "static_latency_ms": 0.0,
+        "total_latency_ms": 3573.14,
+        "token_usage": {
+          "prompt_tokens": 614,
+          "completion_tokens": 176,
+          "total_tokens": 790
+        },
+        "error": null
+      },
+      {
+        "id": "runtime_01",
+        "group": "Runtime Error",
+        "expected_findings": [
+          {
+            "category": "Runtime Error",
+            "line_number": 6,
+            "description": "Division by len(values) raises ZeroDivisionError when values is empty."
+          }
+        ],
+        "predicted_findings": [
+          {
+            "category": "Edge Case",
+            "line_number": 6,
+            "description": "The code does not handle the case where 'values' is an empty list, which will result in a ZeroDivisionError when attempting to calculate the average.",
+            "source": "AI Analysis"
+          }
+        ],
+        "ai_latency_ms": 4054.33,
+        "static_latency_ms": 0.0,
+        "total_latency_ms": 4054.33,
+        "token_usage": {
+          "prompt_tokens": 612,
+          "completion_tokens": 205,
+          "total_tokens": 817
+        },
+        "error": null
+      },
+      {
+        "id": "security_01",
+        "group": "Security",
+        "expected_findings": [
+          {
+            "category": "Security",
+            "line_number": 3,
+            "description": "Hardcoded password literal in source code."
+          },
+          {
+            "category": "Security",
+            "line_number": 8,
+            "description": "Unsafe use of eval() on untrusted string input."
+          }
+        ],
+        "predicted_findings": [
+          {
+            "category": "Security",
+            "line_number": 8,
+            "description": "The use of eval() allows execution of arbitrary code, which can be exploited if the input expression is controlled by an attacker. This poses a significant security risk.",
+            "source": "AI Analysis"
+          }
+        ],
+        "ai_latency_ms": 4091.81,
+        "static_latency_ms": 0.0,
+        "total_latency_ms": 4091.81,
+        "token_usage": {
+          "prompt_tokens": 626,
+          "completion_tokens": 208,
+          "total_tokens": 834
+        },
+        "error": null
+      },
+      {
+        "id": "security_02",
+        "group": "Security",
+        "expected_findings": [
+          {
+            "category": "Security",
+            "line_number": 8,
+            "description": "Command injection risk from subprocess with shell=True and interpolated input."
+          }
+        ],
+        "predicted_findings": [
+          {
+            "category": "Security",
+            "line_number": 8,
+            "description": "Using shell=True in subprocess.check_output allows for command injection if the 'path' variable is controlled by user input. This can lead to arbitrary command execution.",
+            "source": "AI Analysis"
+          }
+        ],
+        "ai_latency_ms": 4343.34,
+        "static_latency_ms": 0.0,
+        "total_latency_ms": 4343.34,
+        "token_usage": {
+          "prompt_tokens": 629,
+          "completion_tokens": 187,
+          "total_tokens": 816
+        },
+        "error": null
+      },
+      {
+        "id": "perf_01",
+        "group": "Performance",
+        "expected_findings": [
+          {
+            "category": "Performance",
+            "line_number": 7,
+            "description": "Nested O(n^2) loop for duplicate detection; a set check is O(n)."
+          }
+        ],
+        "predicted_findings": [
+          {
+            "category": "Performance",
+            "line_number": null,
+            "description": "The current implementation uses a nested loop to check for duplicates, resulting in O(n^2) time complexity, which is inefficient for large lists.",
+            "source": "AI Analysis"
+          }
+        ],
+        "ai_latency_ms": 3776.85,
+        "static_latency_ms": 0.0,
+        "total_latency_ms": 3776.85,
+        "token_usage": {
+          "prompt_tokens": 653,
+          "completion_tokens": 187,
+          "total_tokens": 840
+        },
+        "error": null
+      },
+      {
+        "id": "edge_01",
+        "group": "Edge Case",
+        "expected_findings": [
+          {
+            "category": "Edge Case",
+            "line_number": 6,
+            "description": "users[0] fails with IndexError if users is empty."
+          },
+          {
+            "category": "Edge Case",
+            "line_number": 7,
+            "description": "name may be None or empty string, causing AttributeError or IndexError."
+          }
+        ],
+        "predicted_findings": [
+          {
+            "category": "Edge Case",
+            "line_number": 6,
+            "description": "If the input list 'users' is empty, accessing 'users[0]' will raise an IndexError.",
+            "source": "AI Analysis"
+          }
+        ],
+        "ai_latency_ms": 3696.6,
+        "static_latency_ms": 0.0,
+        "total_latency_ms": 3696.6,
+        "token_usage": {
+          "prompt_tokens": 633,
+          "completion_tokens": 200,
+          "total_tokens": 833
+        },
+        "error": null
+      },
+      {
+        "id": "quality_01",
+        "group": "Code Quality",
+        "expected_findings": [
+          {
+            "category": "Code Quality",
+            "line_number": 3,
+            "description": "Unused import 'os'."
+          },
+          {
+            "category": "Code Quality",
+            "line_number": 6,
+            "description": "Mutable default argument list '[]' shared across calls."
+          }
+        ],
+        "predicted_findings": [
+          {
+            "category": "Code Quality",
+            "line_number": 6,
+            "description": "Using a mutable default argument (list) can lead to shared state across function calls, causing items to accumulate in the same list if the function is called multiple times without providing a new list.",
+            "source": "AI Analysis"
+          }
+        ],
+        "ai_latency_ms": 3890.54,
+        "static_latency_ms": 0.0,
+        "total_latency_ms": 3890.54,
+        "token_usage": {
+          "prompt_tokens": 633,
+          "completion_tokens": 217,
+          "total_tokens": 850
+        },
+        "error": null
+      },
+      {
+        "id": "multi_01",
+        "group": "Multiple Issues",
+        "expected_findings": [
+          {
+            "category": "Code Quality",
+            "line_number": 3,
+            "description": "Unused import 'sys'."
+          },
+          {
+            "category": "Edge Case",
+            "line_number": 9,
+            "description": "Division by zero relies on catching all exceptions."
+          },
+          {
+            "category": "Code Quality",
+            "line_number": 10,
+            "description": "Bare except catches SystemExit and KeyboardInterrupt."
+          }
+        ],
+        "predicted_findings": [
+          {
+            "category": "Runtime Error",
+            "line_number": 10,
+            "description": "The bare except clause will catch all exceptions, including those that are not related to division (e.g., KeyboardInterrupt). This can mask unexpected errors and make debugging difficult.",
+            "source": "AI Analysis"
+          },
+          {
+            "category": "Code Quality",
+            "line_number": null,
+            "description": "The function returns 0.0 for any exception, which may not be the desired behavior. It would be better to raise an exception or return None to indicate an error.",
+            "source": "AI Analysis"
+          }
+        ],
+        "ai_latency_ms": 5539.01,
+        "static_latency_ms": 0.0,
+        "total_latency_ms": 5539.01,
+        "token_usage": {
+          "prompt_tokens": 643,
+          "completion_tokens": 287,
+          "total_tokens": 930
+        },
+        "error": null
+      },
+      {
+        "id": "multi_02",
+        "group": "Multiple Issues",
+        "expected_findings": [
+          {
+            "category": "Security",
+            "line_number": 3,
+            "description": "Hardcoded API key."
+          },
+          {
+            "category": "Code Quality",
+            "line_number": 8,
+            "description": "Unused local variable 'temp_flag'."
+          },
+          {
+            "category": "Security",
+            "line_number": 9,
+            "description": "Unsafe eval() call."
+          }
+        ],
+        "predicted_findings": [
+          {
+            "category": "Security",
+            "line_number": 3,
+            "description": "The API key is hardcoded, which can expose sensitive information if the code is shared or deployed in a public environment.",
+            "source": "AI Analysis"
+          },
+          {
+            "category": "Security",
+            "line_number": 9,
+            "description": "Using eval() on untrusted input can lead to code injection vulnerabilities, allowing an attacker to execute arbitrary code.",
+            "source": "AI Analysis"
+          }
+        ],
+        "ai_latency_ms": 5569.57,
+        "static_latency_ms": 0.0,
+        "total_latency_ms": 5569.57,
+        "token_usage": {
+          "prompt_tokens": 632,
+          "completion_tokens": 295,
+          "total_tokens": 927
+        },
+        "error": null
+      }
+    ],
+    "static_only": [
+      {
+        "id": "clean_01",
+        "group": "Clean Code",
+        "expected_findings": [],
+        "predicted_findings": [],
+        "ai_latency_ms": 0.0,
+        "static_latency_ms": 2621.89,
+        "total_latency_ms": 2621.89,
+        "token_usage": null,
+        "error": null
+      },
+      {
+        "id": "clean_02",
+        "group": "Clean Code",
+        "expected_findings": [],
+        "predicted_findings": [],
+        "ai_latency_ms": 0.0,
+        "static_latency_ms": 2598.32,
+        "total_latency_ms": 2598.32,
+        "token_usage": null,
+        "error": null
+      },
+      {
+        "id": "logic_01",
+        "group": "Logical Bug",
+        "expected_findings": [
+          {
+            "category": "Logical Bug",
+            "line_number": 7,
+            "description": "Loop starts at index 1 instead of 0, skipping the first element."
+          }
+        ],
+        "predicted_findings": [],
+        "ai_latency_ms": 0.0,
+        "static_latency_ms": 2449.8,
+        "total_latency_ms": 2449.8,
+        "token_usage": null,
+        "error": null
+      },
+      {
+        "id": "logic_02",
+        "group": "Logical Bug",
+        "expected_findings": [
+          {
+            "category": "Logical Bug",
+            "line_number": 6,
+            "description": "Subtracts percent directly instead of price * (percent / 100)."
+          }
+        ],
+        "predicted_findings": [],
+        "ai_latency_ms": 0.0,
+        "static_latency_ms": 2510.46,
+        "total_latency_ms": 2510.46,
+        "token_usage": null,
+        "error": null
+      },
+      {
+        "id": "runtime_01",
+        "group": "Runtime Error",
+        "expected_findings": [
+          {
+            "category": "Runtime Error",
+            "line_number": 6,
+            "description": "Division by len(values) raises ZeroDivisionError when values is empty."
+          }
+        ],
+        "predicted_findings": [],
+        "ai_latency_ms": 0.0,
+        "static_latency_ms": 2115.21,
+        "total_latency_ms": 2115.21,
+        "token_usage": null,
+        "error": null
+      },
+      {
+        "id": "security_01",
+        "group": "Security",
+        "expected_findings": [
+          {
+            "category": "Security",
+            "line_number": 3,
+            "description": "Hardcoded password literal in source code."
+          },
+          {
+            "category": "Security",
+            "line_number": 8,
+            "description": "Unsafe use of eval() on untrusted string input."
+          }
+        ],
+        "predicted_findings": [
+          {
+            "category": "Security",
+            "line_number": 3,
+            "description": "Possible hardcoded password: 'prod_secret_12345'",
+            "source": "Static Analysis"
+          },
+          {
+            "category": "Security",
+            "line_number": 8,
+            "description": "Use of possibly insecure function - consider using safer ast.literal_eval.",
+            "source": "Static Analysis"
+          }
+        ],
+        "ai_latency_ms": 0.0,
+        "static_latency_ms": 2695.12,
+        "total_latency_ms": 2695.12,
+        "token_usage": null,
+        "error": null
+      },
+      {
+        "id": "security_02",
+        "group": "Security",
+        "expected_findings": [
+          {
+            "category": "Security",
+            "line_number": 8,
+            "description": "Command injection risk from subprocess with shell=True and interpolated input."
+          }
+        ],
+        "predicted_findings": [
+          {
+            "category": "Security",
+            "line_number": 3,
+            "description": "Consider possible security implications associated with the subprocess module.",
+            "source": "Static Analysis"
+          },
+          {
+            "category": "Security",
+            "line_number": 8,
+            "description": "subprocess call with shell=True identified, security issue.",
+            "source": "Static Analysis"
+          }
+        ],
+        "ai_latency_ms": 0.0,
+        "static_latency_ms": 3094.04,
+        "total_latency_ms": 3094.04,
+        "token_usage": null,
+        "error": null
+      },
+      {
+        "id": "perf_01",
+        "group": "Performance",
+        "expected_findings": [
+          {
+            "category": "Performance",
+            "line_number": 7,
+            "description": "Nested O(n^2) loop for duplicate detection; a set check is O(n)."
+          }
+        ],
+        "predicted_findings": [],
+        "ai_latency_ms": 0.0,
+        "static_latency_ms": 2200.49,
+        "total_latency_ms": 2200.49,
+        "token_usage": null,
+        "error": null
+      },
+      {
+        "id": "edge_01",
+        "group": "Edge Case",
+        "expected_findings": [
+          {
+            "category": "Edge Case",
+            "line_number": 6,
+            "description": "users[0] fails with IndexError if users is empty."
+          },
+          {
+            "category": "Edge Case",
+            "line_number": 7,
+            "description": "name may be None or empty string, causing AttributeError or IndexError."
+          }
+        ],
+        "predicted_findings": [],
+        "ai_latency_ms": 0.0,
+        "static_latency_ms": 2255.78,
+        "total_latency_ms": 2255.78,
+        "token_usage": null,
+        "error": null
+      },
+      {
+        "id": "quality_01",
+        "group": "Code Quality",
+        "expected_findings": [
+          {
+            "category": "Code Quality",
+            "line_number": 3,
+            "description": "Unused import 'os'."
+          },
+          {
+            "category": "Code Quality",
+            "line_number": 6,
+            "description": "Mutable default argument list '[]' shared across calls."
+          }
+        ],
+        "predicted_findings": [
+          {
+            "category": "Unused Import",
+            "line_number": 3,
+            "description": "Unused import 'os'.",
+            "source": "Static Analysis"
+          },
+          {
+            "category": "Function Structure",
+            "line_number": 6,
+            "description": "Function 'append_item' uses a mutable default argument.",
+            "source": "Static Analysis"
+          }
+        ],
+        "ai_latency_ms": 0.0,
+        "static_latency_ms": 2875.04,
+        "total_latency_ms": 2875.04,
+        "token_usage": null,
+        "error": null
+      },
+      {
+        "id": "multi_01",
+        "group": "Multiple Issues",
+        "expected_findings": [
+          {
+            "category": "Code Quality",
+            "line_number": 3,
+            "description": "Unused import 'sys'."
+          },
+          {
+            "category": "Edge Case",
+            "line_number": 9,
+            "description": "Division by zero relies on catching all exceptions."
+          },
+          {
+            "category": "Code Quality",
+            "line_number": 10,
+            "description": "Bare except catches SystemExit and KeyboardInterrupt."
+          }
+        ],
+        "predicted_findings": [
+          {
+            "category": "Unused Import",
+            "line_number": 3,
+            "description": "Unused import 'sys'.",
+            "source": "Static Analysis"
+          },
+          {
+            "category": "Function Structure",
+            "line_number": 10,
+            "description": "Bare 'except:' catches SystemExit and KeyboardInterrupt; catch specific exceptions.",
+            "source": "Static Analysis"
+          }
+        ],
+        "ai_latency_ms": 0.0,
+        "static_latency_ms": 2550.99,
+        "total_latency_ms": 2550.99,
+        "token_usage": null,
+        "error": null
+      },
+      {
+        "id": "multi_02",
+        "group": "Multiple Issues",
+        "expected_findings": [
+          {
+            "category": "Security",
+            "line_number": 3,
+            "description": "Hardcoded API key."
+          },
+          {
+            "category": "Code Quality",
+            "line_number": 8,
+            "description": "Unused local variable 'temp_flag'."
+          },
+          {
+            "category": "Security",
+            "line_number": 9,
+            "description": "Unsafe eval() call."
+          }
+        ],
+        "predicted_findings": [
+          {
+            "category": "Unused Variable",
+            "line_number": 8,
+            "description": "Unused variable 'temp_flag'",
+            "source": "Static Analysis"
+          },
+          {
+            "category": "Security",
+            "line_number": 9,
+            "description": "Use of possibly insecure function - consider using safer ast.literal_eval.",
+            "source": "Static Analysis"
+          }
+        ],
+        "ai_latency_ms": 0.0,
+        "static_latency_ms": 2698.91,
+        "total_latency_ms": 2698.91,
+        "token_usage": null,
+        "error": null
+      }
+    ],
+    "combined_hybrid": [
+      {
+        "id": "clean_01",
+        "group": "Clean Code",
+        "expected_findings": [],
+        "predicted_findings": [],
+        "ai_latency_ms": 3242.15,
+        "static_latency_ms": 3307.71,
+        "total_latency_ms": 6549.86,
+        "token_usage": {
+          "prompt_tokens": 537,
+          "completion_tokens": 107,
+          "total_tokens": 644
+        },
+        "error": null
+      },
+      {
+        "id": "clean_02",
+        "group": "Clean Code",
+        "expected_findings": [],
+        "predicted_findings": [
+          {
+            "category": "Code Quality",
+            "line_number": 4,
+            "description": "The type hint for the dictionary keys is not fully compatible with older Python versions, which may cause confusion.",
+            "source": "AI Analysis"
+          }
+        ],
+        "ai_latency_ms": 3437.15,
+        "static_latency_ms": 3882.05,
+        "total_latency_ms": 7319.2,
+        "token_usage": {
+          "prompt_tokens": 547,
+          "completion_tokens": 213,
+          "total_tokens": 760
+        },
+        "error": null
+      },
+      {
+        "id": "logic_01",
+        "group": "Logical Bug",
+        "expected_findings": [
+          {
+            "category": "Logical Bug",
+            "line_number": 7,
+            "description": "Loop starts at index 1 instead of 0, skipping the first element."
+          }
+        ],
+        "predicted_findings": [
+          {
+            "category": "Logical Bug",
+            "line_number": 7,
+            "description": "The loop starts from index 1, which means the first element (index 0) is not included in the summation. This will lead to incorrect results when the list has more than one element.",
+            "source": "AI Analysis"
+          }
+        ],
+        "ai_latency_ms": 3343.45,
+        "static_latency_ms": 3253.26,
+        "total_latency_ms": 6596.71,
+        "token_usage": {
+          "prompt_tokens": 566,
+          "completion_tokens": 205,
+          "total_tokens": 771
+        },
+        "error": null
+      },
+      {
+        "id": "logic_02",
+        "group": "Logical Bug",
+        "expected_findings": [
+          {
+            "category": "Logical Bug",
+            "line_number": 6,
+            "description": "Subtracts percent directly instead of price * (percent / 100)."
+          }
+        ],
+        "predicted_findings": [
+          {
+            "category": "Logical Bug",
+            "line_number": 6,
+            "description": "The function attempts to apply a discount by subtracting the discount percentage directly from the price, which is incorrect. The discount should be calculated as a percentage of the price.",
+            "source": "AI Analysis"
+          }
+        ],
+        "ai_latency_ms": 3765.52,
+        "static_latency_ms": 3880.74,
+        "total_latency_ms": 7646.26,
+        "token_usage": {
+          "prompt_tokens": 536,
+          "completion_tokens": 195,
+          "total_tokens": 731
+        },
+        "error": null
+      },
+      {
+        "id": "runtime_01",
+        "group": "Runtime Error",
+        "expected_findings": [
+          {
+            "category": "Runtime Error",
+            "line_number": 6,
+            "description": "Division by len(values) raises ZeroDivisionError when values is empty."
+          }
+        ],
+        "predicted_findings": [
+          {
+            "category": "Runtime Error",
+            "line_number": 6,
+            "description": "The function does not handle the case where the input list is empty, which will lead to a ZeroDivisionError when attempting to calculate the average.",
+            "source": "AI Analysis"
+          }
+        ],
+        "ai_latency_ms": 3855.11,
+        "static_latency_ms": 3119.02,
+        "total_latency_ms": 6974.13,
+        "token_usage": {
+          "prompt_tokens": 534,
+          "completion_tokens": 192,
+          "total_tokens": 726
+        },
+        "error": null
+      },
+      {
+        "id": "security_01",
+        "group": "Security",
+        "expected_findings": [
+          {
+            "category": "Security",
+            "line_number": 3,
+            "description": "Hardcoded password literal in source code."
+          },
+          {
+            "category": "Security",
+            "line_number": 8,
+            "description": "Unsafe use of eval() on untrusted string input."
+          }
+        ],
+        "predicted_findings": [
+          {
+            "category": "Security",
+            "line_number": 3,
+            "description": "Possible hardcoded password: 'prod_secret_12345' Hardcoded passwords can lead to security vulnerabilities as they may be exposed in version control or logs.",
+            "source": "Static Analysis"
+          },
+          {
+            "category": "Security",
+            "line_number": 8,
+            "description": "Use of possibly insecure function - consider using safer ast.literal_eval. Using eval can execute arbitrary code, which is a significant security risk, especially with user input.",
+            "source": "Static Analysis"
+          }
+        ],
+        "ai_latency_ms": 5382.41,
+        "static_latency_ms": 3220.6,
+        "total_latency_ms": 8603.01,
+        "token_usage": {
+          "prompt_tokens": 670,
+          "completion_tokens": 364,
+          "total_tokens": 1034
+        },
+        "error": null
+      },
+      {
+        "id": "security_02",
+        "group": "Security",
+        "expected_findings": [
+          {
+            "category": "Security",
+            "line_number": 8,
+            "description": "Command injection risk from subprocess with shell=True and interpolated input."
+          }
+        ],
+        "predicted_findings": [
+          {
+            "category": "Security",
+            "line_number": 3,
+            "description": "Consider possible security implications associated with the subprocess module. The subprocess module can introduce security vulnerabilities if not used carefully, especially with user input.",
+            "source": "Static Analysis"
+          },
+          {
+            "category": "Security",
+            "line_number": 8,
+            "description": "subprocess call with shell=True identified, security issue. Using shell=True can lead to shell injection vulnerabilities if the input is not properly sanitized.",
+            "source": "Static Analysis"
+          }
+        ],
+        "ai_latency_ms": 5328.42,
+        "static_latency_ms": 3279.67,
+        "total_latency_ms": 8608.09,
+        "token_usage": {
+          "prompt_tokens": 669,
+          "completion_tokens": 340,
+          "total_tokens": 1009
+        },
+        "error": null
+      },
+      {
+        "id": "perf_01",
+        "group": "Performance",
+        "expected_findings": [
+          {
+            "category": "Performance",
+            "line_number": 7,
+            "description": "Nested O(n^2) loop for duplicate detection; a set check is O(n)."
+          }
+        ],
+        "predicted_findings": [
+          {
+            "category": "Performance",
+            "line_number": null,
+            "description": "The current implementation uses a nested loop to check for duplicates, resulting in O(n^2) time complexity, which can be inefficient for large lists.",
+            "source": "AI Analysis"
+          }
+        ],
+        "ai_latency_ms": 3214.33,
+        "static_latency_ms": 3057.06,
+        "total_latency_ms": 6271.38,
+        "token_usage": {
+          "prompt_tokens": 575,
+          "completion_tokens": 204,
+          "total_tokens": 779
+        },
+        "error": null
+      },
+      {
+        "id": "edge_01",
+        "group": "Edge Case",
+        "expected_findings": [
+          {
+            "category": "Edge Case",
+            "line_number": 6,
+            "description": "users[0] fails with IndexError if users is empty."
+          },
+          {
+            "category": "Edge Case",
+            "line_number": 7,
+            "description": "name may be None or empty string, causing AttributeError or IndexError."
+          }
+        ],
+        "predicted_findings": [
+          {
+            "category": "Edge Case",
+            "line_number": 6,
+            "description": "If the 'users' list is empty, accessing 'users[0]' will raise an IndexError. Additionally, if the 'name' key does not exist in the first user's dictionary, the code will return None, leading to an AttributeError when calling 'upper()'.",
+            "source": "AI Analysis"
+          }
+        ],
+        "ai_latency_ms": 5166.35,
+        "static_latency_ms": 4354.17,
+        "total_latency_ms": 9520.53,
+        "token_usage": {
+          "prompt_tokens": 555,
+          "completion_tokens": 266,
+          "total_tokens": 821
+        },
+        "error": null
+      },
+      {
+        "id": "quality_01",
+        "group": "Code Quality",
+        "expected_findings": [
+          {
+            "category": "Code Quality",
+            "line_number": 3,
+            "description": "Unused import 'os'."
+          },
+          {
+            "category": "Code Quality",
+            "line_number": 6,
+            "description": "Mutable default argument list '[]' shared across calls."
+          }
+        ],
+        "predicted_findings": [
+          {
+            "category": "Unused Import",
+            "line_number": 3,
+            "description": "Unused import 'os'. The import of 'os' is not used anywhere in the code, which can lead to unnecessary clutter and confusion.",
+            "source": "Static Analysis"
+          },
+          {
+            "category": "Function Structure",
+            "line_number": 6,
+            "description": "Function 'append_item' uses a mutable default argument. Using a mutable default argument like a list can lead to shared state across function calls, which can cause unexpected behavior.",
+            "source": "Static Analysis"
+          }
+        ],
+        "ai_latency_ms": 4352.14,
+        "static_latency_ms": 4196.44,
+        "total_latency_ms": 8548.57,
+        "token_usage": {
+          "prompt_tokens": 669,
+          "completion_tokens": 293,
+          "total_tokens": 962
+        },
+        "error": null
+      },
+      {
+        "id": "multi_01",
+        "group": "Multiple Issues",
+        "expected_findings": [
+          {
+            "category": "Code Quality",
+            "line_number": 3,
+            "description": "Unused import 'sys'."
+          },
+          {
+            "category": "Edge Case",
+            "line_number": 9,
+            "description": "Division by zero relies on catching all exceptions."
+          },
+          {
+            "category": "Code Quality",
+            "line_number": 10,
+            "description": "Bare except catches SystemExit and KeyboardInterrupt."
+          }
+        ],
+        "predicted_findings": [
+          {
+            "category": "Unused Import",
+            "line_number": 3,
+            "description": "Unused import 'sys'. The import of 'sys' is not used anywhere in the code, which can lead to unnecessary clutter and confusion.",
+            "source": "Static Analysis"
+          },
+          {
+            "category": "Logical Bug",
+            "line_number": 9,
+            "description": "The function does not handle the case where 'b' is zero, which will raise a ZeroDivisionError.",
+            "source": "AI Analysis"
+          },
+          {
+            "category": "Function Structure",
+            "line_number": 10,
+            "description": "Bare 'except:' catches SystemExit and KeyboardInterrupt; catch specific exceptions. Catching bare exceptions can lead to unintended behavior, as it will catch SystemExit and KeyboardInterrupt, which should not be suppressed.",
+            "source": "Static Analysis"
+          }
+        ],
+        "ai_latency_ms": 5762.05,
+        "static_latency_ms": 3865.65,
+        "total_latency_ms": 9627.7,
+        "token_usage": {
+          "prompt_tokens": 683,
+          "completion_tokens": 391,
+          "total_tokens": 1074
+        },
+        "error": null
+      },
+      {
+        "id": "multi_02",
+        "group": "Multiple Issues",
+        "expected_findings": [
+          {
+            "category": "Security",
+            "line_number": 3,
+            "description": "Hardcoded API key."
+          },
+          {
+            "category": "Code Quality",
+            "line_number": 8,
+            "description": "Unused local variable 'temp_flag'."
+          },
+          {
+            "category": "Security",
+            "line_number": 9,
+            "description": "Unsafe eval() call."
+          }
+        ],
+        "predicted_findings": [
+          {
+            "category": "Unused Variable",
+            "line_number": 8,
+            "description": "Unused variable 'temp_flag' The variable 'temp_flag' is declared but never used, which can lead to confusion and clutter in the code.",
+            "source": "Static Analysis"
+          },
+          {
+            "category": "Security",
+            "line_number": 9,
+            "description": "Use of possibly insecure function - consider using safer ast.literal_eval. Using 'eval' can execute arbitrary code, which poses a significant security risk if the input is not controlled.",
+            "source": "Static Analysis"
+          }
+        ],
+        "ai_latency_ms": 4349.49,
+        "static_latency_ms": 3790.84,
+        "total_latency_ms": 8140.33,
+        "token_usage": {
+          "prompt_tokens": 673,
+          "completion_tokens": 285,
+          "total_tokens": 958
+        },
+        "error": null
+      }
+    ]
+  }
+}

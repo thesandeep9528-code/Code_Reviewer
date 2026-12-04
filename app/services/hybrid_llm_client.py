@@ -44,6 +44,7 @@ class OpenAIHybridReviewClient:
     ) -> None:
         self._settings = settings
         self._client = client
+        self.last_usage: dict[str, int] | None = None
 
     def _get_client(self) -> AsyncOpenAI:
         if self._client is not None:
@@ -92,6 +93,16 @@ class OpenAIHybridReviewClient:
         ) as exc:
             raise LLMServiceError("OpenAI API request failed.") from exc
 
+        usage = getattr(completion, "usage", None)
+        self.last_usage = (
+            {
+                "prompt_tokens": int(getattr(usage, "prompt_tokens", 0) or 0),
+                "completion_tokens": int(getattr(usage, "completion_tokens", 0) or 0),
+                "total_tokens": int(getattr(usage, "total_tokens", 0) or 0),
+            }
+            if usage is not None
+            else None
+        )
         return self._parse_completion(completion)
 
     @staticmethod

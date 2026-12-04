@@ -44,6 +44,7 @@ class OpenAICodeReviewClient:
     ) -> None:
         self._settings = settings
         self._client = client
+        self.last_usage: dict[str, int] | None = None
 
     def _get_client(self) -> AsyncOpenAI:
         """Lazily construct the AsyncOpenAI client after validating credentials."""
@@ -103,6 +104,16 @@ class OpenAICodeReviewClient:
                 "Upstream AI service encountered an error while reviewing code."
             ) from exc
 
+        usage = getattr(completion, "usage", None)
+        self.last_usage = (
+            {
+                "prompt_tokens": int(getattr(usage, "prompt_tokens", 0) or 0),
+                "completion_tokens": int(getattr(usage, "completion_tokens", 0) or 0),
+                "total_tokens": int(getattr(usage, "total_tokens", 0) or 0),
+            }
+            if usage is not None
+            else None
+        )
         return self._parse_completion(completion)
 
     @staticmethod

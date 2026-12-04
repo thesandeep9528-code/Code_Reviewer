@@ -1,0 +1,4 @@
+approach,total_samples,clean_samples,clean_samples_with_fp,tp,fp,fn,precision,recall,f1_score,false_positive_rate,avg_ai_latency_ms,avg_static_latency_ms,avg_total_latency_ms,avg_total_tokens,estimated_total_cost_usd
+AI-only,12,2,1,12,2,5,0.8571,0.7059,0.7742,0.5,4721.71,0.0,4721.71,844.25,0.002677
+Static-only,12,2,0,9,1,8,0.9,0.5294,0.6667,0.0,0.0,2555.5,2555.5,0.0,0.0
+Combined Hybrid,12,2,1,15,2,2,0.8824,0.8824,0.8824,0.5,4266.55,3600.6,7867.15,855.75,0.002915
