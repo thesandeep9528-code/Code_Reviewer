@@ -20,10 +20,10 @@ BACKEND_URL = os.getenv("BACKEND_API_URL", "http://127.0.0.1:8000").rstrip("/")
 REQUEST_TIMEOUT = 120.0
 
 NAV_OPTIONS = {
-    "Overview": "◈  Overview",
-    "Direct Code Review": "⟨/⟩  Direct Code Review",
-    "GitHub Review": "⑂  GitHub Review",
-    "Review History": "◷  Review History",
+    "Overview": ":material/space_dashboard:  Overview",
+    "Direct Code Review": ":material/code:  Direct Code Review",
+    "GitHub Review": ":material/folder_code:  GitHub Review",
+    "Review History": ":material/history:  Review History",
 }
 
 st.set_page_config(
@@ -354,7 +354,11 @@ elif page == "Direct Code Review":
         st.text_input("Language", value="Python", disabled=True)
 
     st.markdown(
-        f'<div class="cr-ide-header"><span>⟨/⟩ {filename or "snippet.py"}</span>'
+        f'<div class="cr-ide-header"><span>'
+        f'<svg width="14" height="14" viewBox="0 0 24 24" fill="none" style="vertical-align:-2px;margin-right:6px;">'
+        f'<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" stroke="#8b949e" stroke-width="2"/>'
+        f'<polyline points="14 2 14 8 20 8" stroke="#8b949e" stroke-width="2"/></svg>'
+        f'{filename or "snippet.py"}</span>'
         f"<span>Python · Never Executed</span></div>",
         unsafe_allow_html=True,
     )
