@@ -21,6 +21,7 @@
 - [Key Features](#key-features)
 - [End-to-End Working Workflow](#end-to-end-working-workflow)
 - [Project Structure](#project-structure)
+- [Engineering Decisions & Problem Solving](#engineering-decisions--problem-solving)
 - [Quick Start](#quick-start)
 - [API Reference](#api-reference)
 - [Deterministic Scoring Formula](#deterministic-scoring-formula)
@@ -144,6 +145,20 @@ code Reviewer/
 ├── Dockerfile                         # Containerized deployment setup
 └── requirements.txt                   # Python dependencies
 ```
+
+---
+
+## Engineering Decisions & Problem Solving
+
+| Decision | Issue / Challenge | Solution / Fix |
+| :--- | :--- | :--- |
+| **Structured OpenAI Integration** (`AsyncOpenAI` with `json_object` mode + Pydantic v2 validation in `llm_client.py`) | LLMs can return non-JSON text, empty choices, refusals, or invalid enum values; additionally, `AdvancedAIOutput.validate_non_blank` stripped trailing newlines from `improved_code`, breaking exact diff checks. | Mapped JSON/Pydantic validation errors and OpenAI SDK exceptions (`APITimeoutError`, `RateLimitError`, `AuthenticationError`, `APIConnectionError`) to explicit HTTP error codes (`502`/`504`/`429`), and updated `validate_non_blank` in `app/schemas/advanced_review.py` to check `value.strip()` while returning the unstripped string. |
+| **Isolated Subprocess Static Analysis** (`sys.executable -m pylint` / `bandit` + `ast.parse` in `temp_file.py`) | User-installed `pylint.exe` and `bandit.exe` scripts were not on Windows `PATH`, and `NamedTemporaryFile` locks files on Windows while open; submitted code also must never be executed. | Invoked `sys.executable -m pylint` and `sys.executable -m bandit` with JSON output and 15s timeouts, writing untrusted snippets inside `tempfile.TemporaryDirectory` so files are unlocked and reliably cleaned up. |
+| **Cross-Tool Deduplication & Provenance** (`finding_normalizer.py` & `hybrid_review_service.py`) | Multiple tools reported the same issue on the same line (e.g., Pylint `W0611` + AST `AST001`, Bandit `B307` + Pylint `W0123`, or AI repeating static findings), and AI could disagree with valid static warnings or fail mid-request. | Added canonical concept-key deduplication in `FindingNormalizer` and line/category overlap checks in `HybridReviewService._overlaps_static`, preserved disputed static findings with `disagreement_note`, and degraded gracefully (`ai_analysis_status="degraded"`) on AI failure. |
+| **Deterministic Multi-Dimensional Scoring** (`scoring.py`) | LLM-assigned quality scores are non-deterministic and do not distinguish confirmed static issues from heuristic AI suggestions. | Implemented `compute_quality_score` and `compute_dimensional_scores` (`Correctness`, `Maintainability`, `Security`, `Performance`) using fixed weights (`Critical: 25`, `High: 15`, `Medium: 7`, `Low: 2`; `Static Analysis: 1.0`, `AI Analysis: 0.75`) with transparent `score_breakdown`. |
+| **Selective GitHub Tree Fetching** (`github_client.py` & `github_review_service.py`) | Repositories include `.venv`, `node_modules`, `.git`, caches, `build` artifacts, binaries, and large generated files (`*_pb2.py`), alongside GitHub `404`/`403`/`429` rate-limit responses. | Fetched only repo metadata and recursive git tree first, filtered out ignored directories/binaries/oversized files, enforced `GITHUB_MAX_FILES` and `GITHUB_MAX_FILE_SIZE_BYTES`, and fetched only user-selected `.py` files. |
+| **Async ASGI Test Harness** (`httpx.ASGITransport` + `MockTransport` in `tests/`) | `starlette 0.36.3`'s `TestClient(app)` failed with `TypeError` on `httpx 0.28.1` (`app` kwarg removed), and `asyncio` event loops hung inside the restricted Windows sandbox due to `socketpair` restrictions. | Switched API test fixtures to `httpx.AsyncClient(transport=httpx.ASGITransport(app=app))` with `pytest-asyncio`, mocked OpenAI and GitHub transports, and ran the suite outside the restricted sandbox (`50/50` passing). |
+| **Environment Credential Hygiene** (`.env`, `.env.example`, `.gitignore`) | A real `OPENAI_API_KEY` was initially placed in tracked `.env.example` while `.env` did not exist, risking credential exposure in Git. | Moved the key to gitignored `.env`, restored `.env.example` to its placeholder value, and verified live OpenAI connectivity without logging or committing secrets. |
 
 ---
 
