@@ -3,6 +3,8 @@
 from fastapi import Depends
 
 from app.core.config import Settings, get_settings
+from app.services.advanced_llm_client import OpenAIAdvancedReviewClient
+from app.services.advanced_review_service import AdvancedReviewService
 from app.services.github_client import GitHubClient
 from app.services.github_review_service import GitHubReviewService
 from app.services.hybrid_llm_client import OpenAIHybridReviewClient
@@ -71,4 +73,24 @@ def get_github_review_service(
         settings=settings,
         github_client=github_client,
         hybrid_review_service=hybrid_review_service,
+    )
+
+
+def get_advanced_llm_client(
+    settings: Settings = Depends(get_settings),
+) -> OpenAIAdvancedReviewClient:
+    """Provide an OpenAI advanced code review client."""
+    return OpenAIAdvancedReviewClient(settings=settings)
+
+
+def get_advanced_review_service(
+    settings: Settings = Depends(get_settings),
+    static_service: StaticAnalysisService = Depends(get_static_analysis_service),
+    advanced_llm_client: OpenAIAdvancedReviewClient = Depends(get_advanced_llm_client),
+) -> AdvancedReviewService:
+    """Provide an AdvancedReviewService instance for Phase 5 routes."""
+    return AdvancedReviewService(
+        settings=settings,
+        static_service=static_service,
+        advanced_llm_client=advanced_llm_client,
     )
