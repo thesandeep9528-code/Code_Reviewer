@@ -29,7 +29,7 @@ class Settings(BaseSettings):
     github_api_base_url: str = Field(default="https://api.github.com")
     github_token: str | None = Field(default=None)
     github_timeout_seconds: float = Field(default=15.0, gt=0)
-    github_max_files: int = Field(default=10, ge=1, le=50)
+    github_max_files: int = Field(default=25, ge=1, le=50)
     github_max_file_size_bytes: int = Field(default=100_000, ge=1024, le=1_000_000)
 
     history_file_path: str = Field(default="data/review_history.json")

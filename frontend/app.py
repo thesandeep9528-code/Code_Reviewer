@@ -366,7 +366,7 @@ if page == "Overview":
     for col, label, val, color in metrics:
         with col:
             st.markdown(
-                f'<div class="cr-card"><div class="cr-metric-label">{label}</div>'
+                f'<div class="cr-card cr-metric-card"><div class="cr-metric-label">{label}</div>'
                 f'<div class="cr-metric-value" style="color:{color};">{val}</div></div>',
                 unsafe_allow_html=True,
             )
@@ -375,9 +375,9 @@ if page == "Overview":
     qa1, qa2 = st.columns(2)
     with qa1:
         st.markdown(
-            '<div class="cr-card">'
-            '<div style="font-size:1rem;font-weight:600;color:#f0f6fc;margin-bottom:4px;">Direct Code Review</div>'
-            '<div style="font-size:0.86rem;color:#8b949e;margin-bottom:10px;">Open the IDE workspace for line-by-line inspection and Before/After diff comparison.</div>'
+            '<div class="cr-card cr-action-card">'
+            '<div style="font-size:1.05rem;font-weight:600;color:#f0f6fc;margin-bottom:6px;">Direct Code Review</div>'
+            '<div style="font-size:0.9rem;color:#9da7b3;line-height:1.5;">Open the IDE workspace for line-by-line inspection and Before/After diff comparison.</div>'
             "</div>",
             unsafe_allow_html=True,
         )
@@ -385,15 +385,16 @@ if page == "Overview":
             _navigate("Direct Code Review")
     with qa2:
         st.markdown(
-            '<div class="cr-card">'
-            '<div style="font-size:1rem;font-weight:600;color:#f0f6fc;margin-bottom:4px;">GitHub Repository Review</div>'
-            '<div style="font-size:0.86rem;color:#8b949e;margin-bottom:10px;">Inspect public repositories, select Python files, and jump to line-level findings.</div>'
+            '<div class="cr-card cr-action-card">'
+            '<div style="font-size:1.05rem;font-weight:600;color:#f0f6fc;margin-bottom:6px;">GitHub Repository Review</div>'
+            '<div style="font-size:0.9rem;color:#9da7b3;line-height:1.5;">Inspect public repositories, select source files, and jump to line-level findings.</div>'
             "</div>",
             unsafe_allow_html=True,
         )
         if st.button("Open GitHub Review", use_container_width=True):
             _navigate("GitHub Review")
 
+    st.write("")
     st.write("")
     col_recent, col_activity = st.columns([3, 2])
     with col_recent:
@@ -410,17 +411,21 @@ if page == "Overview":
                 )
                 with c_left:
                     st.markdown(
-                        f"**{item['target']}** · `{item.get('language', 'python')}` · {item['review_type']}  \n"
-                        f"<span style='color:#8b949e;font-size:0.82rem;'>Score: {score_str} · "
-                        f"Issues: {item.get('total_findings', 0)} · "
-                        f"{item['created_at'][:19].replace('T', ' ')} UTC</span>",
+                        f'<div class="cr-card" style="padding:14px 16px;margin-bottom:10px;">'
+                        f'<div style="font-size:0.96rem;font-weight:600;color:#f0f6fc;margin-bottom:4px;">'
+                        f'{item["target"]} <span class="cr-badge" style="margin-left:6px;">{item.get("language", "python")}</span></div>'
+                        f'<div style="color:#9da7b3;font-size:0.85rem;line-height:1.45;">'
+                        f'{item["review_type"]} · Score: <b>{score_str}</b> · '
+                        f'Issues: <b>{item.get("total_findings", 0)}</b> · '
+                        f'{item["created_at"][:19].replace("T", " ")} UTC</div>'
+                        f"</div>",
                         unsafe_allow_html=True,
                     )
                 with c_right:
+                    st.write("")
                     if st.button("Open", key=f"ov_open_{item['review_id']}", use_container_width=True):
                         st.session_state["selected_history_id"] = item["review_id"]
                         _navigate("Review History")
-                st.divider()
 
     with col_activity:
         st.subheader("Recent Activity")
@@ -429,9 +434,9 @@ if page == "Overview":
         else:
             for item in history_items[:5]:
                 st.markdown(
-                    f'<div class="cr-card" style="padding:10px 14px;margin-bottom:8px;">'
-                    f'<div style="font-size:0.84rem;color:#f0f6fc;">Reviewed <b>{item["target"]}</b></div>'
-                    f'<div style="font-size:0.78rem;color:#8b949e;">{item["review_type"]} · '
+                    f'<div class="cr-card" style="padding:14px 16px;margin-bottom:10px;">'
+                    f'<div style="font-size:0.9rem;color:#f0f6fc;margin-bottom:4px;">Reviewed <b>{item["target"]}</b></div>'
+                    f'<div style="font-size:0.84rem;color:#9da7b3;">{item["review_type"]} · '
                     f'{item.get("total_findings", 0)} finding(s) · {item["created_at"][:10]}</div>'
                     f"</div>",
                     unsafe_allow_html=True,
@@ -462,7 +467,7 @@ elif page == "Direct Code Review":
     )
     code_input = st.text_area(
         "Source Code",
-        height=260,
+        height=300,
         placeholder=f"Paste {lang_label} source code here...",
         label_visibility="collapsed",
     )
@@ -549,7 +554,7 @@ elif page == "GitHub Review":
         selected = st.multiselect(
             "Select Source Files to Review",
             options=supported,
-            default=supported[:3],
+            default=supported[:max_sel],
         )
         if st.button("Start Repository Review", type="primary"):
             if not selected:

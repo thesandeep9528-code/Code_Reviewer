@@ -19,7 +19,9 @@ from app.schemas.hybrid_review import (
 )
 from app.schemas.review import IssueSeverity
 from app.schemas.static_analysis import StaticAnalysisRequest, StaticFinding
+from app.services.advanced_ast_analyzer import AdvancedASTAnalyzer
 from app.services.finding_enrichment import validate_and_extract_snippet
+from app.services.finding_normalizer import FindingNormalizer
 from app.services.hybrid_llm_client import HybridLLMProtocol
 from app.services.scoring import compute_quality_score
 from app.services.static_analysis_service import StaticAnalysisService
@@ -57,10 +59,14 @@ class HybridReviewService:
         settings: Settings,
         static_service: StaticAnalysisService,
         hybrid_llm_client: HybridLLMProtocol,
+        advanced_ast_analyzer: AdvancedASTAnalyzer | None = None,
+        normalizer: FindingNormalizer | None = None,
     ) -> None:
         self._settings = settings
         self._static_service = static_service
         self._hybrid_llm_client = hybrid_llm_client
+        self._advanced_ast_analyzer = advanced_ast_analyzer or AdvancedASTAnalyzer()
+        self._normalizer = normalizer or FindingNormalizer()
 
     async def review_code(
         self, request: HybridReviewRequest
@@ -79,6 +85,13 @@ class HybridReviewService:
                 filename=request.filename,
             )
         )
+        static_findings = static_result.findings
+        if request.language == "python":
+            adv_findings = self._advanced_ast_analyzer.analyze(request.code)
+            if adv_findings:
+                static_findings = self._normalizer.normalize(
+                    [*static_findings, *adv_findings]
+                )
 
         limitations: list[str] = [
             "Static analysis inspects single-file syntax and patterns without cross-file or runtime context.",
@@ -94,7 +107,7 @@ class HybridReviewService:
 
         user_prompt = build_hybrid_review_user_prompt(
             code=request.code,
-            static_findings=static_result.findings,
+            static_findings=static_findings,
             filename=request.filename,
             language=request.language,
         )
@@ -116,7 +129,7 @@ class HybridReviewService:
             )
 
         merged_findings = self._merge_findings(
-            static_findings=static_result.findings,
+            static_findings=static_findings,
             ai_output=ai_output,
             code=request.code,
             filename=request.filename,

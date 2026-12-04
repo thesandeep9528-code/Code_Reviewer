@@ -34,6 +34,11 @@ def test_multilang_pattern_analyzer_detects_security_and_quality_issues() -> Non
     assert "ML_SEC002" in codes
     assert "ML_QUAL003" in codes
 
+    sql_js = 'const q = "SELECT * FROM users WHERE id = " + userId;\nconst ok = (a == b);\nconst z = x / 0;\n'
+    _, extra_findings = MultiLangPatternAnalyzer().analyze(sql_js, "javascript")
+    extra_codes = {f.error_code for f in extra_findings}
+    assert {"ML_SEC003", "ML_LOG001", "ML_EDGE001"}.issubset(extra_codes)
+
 
 async def test_static_and_ai_review_support_non_python_languages(
     api_client: httpx.AsyncClient, mock_openai_sdk: MagicMock

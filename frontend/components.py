@@ -32,120 +32,164 @@ def inject_global_styles() -> None:
     st.markdown(
         """
         <style>
+        html, body, [data-testid="stAppViewContainer"] {
+            overflow-x: hidden;
+        }
         .block-container {
-            padding-top: 1.25rem;
-            padding-bottom: 2.5rem;
-            max-width: 1280px;
+            padding: 2rem 2rem 3.25rem 2rem;
+            max-width: 1240px;
         }
         section[data-testid="stSidebar"] {
             background-color: #0b0f17;
             border-right: 1px solid #21262d;
         }
+        section[data-testid="stSidebar"] div[role="radiogroup"] {
+            gap: 8px;
+        }
+        section[data-testid="stSidebar"] div[role="radiogroup"] label {
+            padding: 8px 12px;
+            border-radius: 8px;
+            border: 1px solid transparent;
+            transition: background-color 0.15s ease, border-color 0.15s ease;
+        }
+        section[data-testid="stSidebar"] div[role="radiogroup"] label:hover {
+            background-color: #161b22;
+            border-color: #30363d;
+        }
         .cr-brand {
             display: flex;
             align-items: center;
             gap: 10px;
-            padding: 6px 4px 16px 4px;
+            padding: 8px 6px 18px 6px;
             border-bottom: 1px solid #21262d;
-            margin-bottom: 14px;
+            margin-bottom: 18px;
         }
         .cr-brand-name {
-            font-size: 1.05rem;
+            font-size: 1.08rem;
             font-weight: 700;
             color: #f0f6fc;
             letter-spacing: -0.02em;
         }
         .cr-brand-tag {
-            font-size: 0.7rem;
+            font-size: 0.72rem;
             color: #79c0ff;
             background: rgba(56, 139, 253, 0.14);
             border: 1px solid rgba(56, 139, 253, 0.35);
             border-radius: 999px;
-            padding: 1px 7px;
+            padding: 2px 8px;
         }
         .cr-topbar {
             display: flex;
             align-items: center;
             justify-content: space-between;
-            background: linear-gradient(180deg, #161b22 0%, #11161d 100%);
+            flex-wrap: wrap;
+            gap: 12px;
+            background: #161b22;
             border: 1px solid #30363d;
             border-radius: 10px;
-            padding: 12px 18px;
-            margin-bottom: 18px;
+            padding: 14px 20px;
+            margin-bottom: 24px;
         }
         .cr-topbar-title {
-            font-size: 1.15rem;
+            font-size: 1.2rem;
             font-weight: 600;
             color: #f0f6fc;
+            overflow-wrap: anywhere;
         }
         .cr-topbar-meta {
             display: flex;
             align-items: center;
-            gap: 10px;
-            font-size: 0.8rem;
-            color: #8b949e;
+            flex-wrap: wrap;
+            gap: 12px;
+            font-size: 0.85rem;
+            color: #9da7b3;
         }
         .cr-status-pill {
             display: inline-flex;
             align-items: center;
             gap: 6px;
-            padding: 3px 10px;
+            padding: 4px 12px;
             border-radius: 999px;
             background: rgba(46, 160, 67, 0.14);
             border: 1px solid rgba(46, 160, 67, 0.4);
             color: #7ee787;
             font-weight: 500;
+            font-size: 0.82rem;
         }
         .cr-hero {
-            background: linear-gradient(135deg, #161b22 0%, #121a28 100%);
+            background: #161b22;
             border: 1px solid #30363d;
             border-radius: 12px;
-            padding: 22px 24px;
+            padding: 24px 26px;
             margin-bottom: 18px;
         }
         .cr-hero h2 {
-            margin: 0 0 6px 0;
-            font-size: 1.4rem;
+            margin: 0 0 8px 0;
+            font-size: 1.45rem;
             color: #f0f6fc;
             font-weight: 650;
+            line-height: 1.3;
         }
         .cr-hero p {
             margin: 0;
-            color: #8b949e;
-            font-size: 0.92rem;
+            color: #9da7b3;
+            font-size: 0.96rem;
+            line-height: 1.55;
         }
         .cr-card {
             background-color: #161b22;
             border: 1px solid #30363d;
             border-radius: 10px;
-            padding: 16px 18px;
-            transition: border-color 0.15s ease, transform 0.15s ease;
+            padding: 18px 20px;
+            transition: border-color 0.15s ease;
+            overflow-wrap: anywhere;
+            word-break: break-word;
+            line-height: 1.5;
         }
         .cr-card:hover {
             border-color: #58a6ff;
         }
+        .cr-metric-card {
+            min-height: 108px;
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+        }
+        .cr-action-card {
+            min-height: 124px;
+            margin-bottom: 10px;
+        }
         .cr-metric-label {
-            font-size: 0.78rem;
+            font-size: 0.8rem;
             text-transform: uppercase;
             letter-spacing: 0.04em;
-            color: #8b949e;
-            margin-bottom: 6px;
+            color: #9da7b3;
+            margin-bottom: 8px;
+            line-height: 1.35;
         }
         .cr-metric-value {
             font-size: 1.55rem;
             font-weight: 700;
             color: #f0f6fc;
+            line-height: 1.25;
+        }
+        .cr-badge-row {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 8px;
+            margin-bottom: 12px;
         }
         .cr-badge {
             display: inline-block;
-            padding: 2px 9px;
+            padding: 3px 10px;
             border-radius: 999px;
-            font-size: 0.74rem;
+            font-size: 0.78rem;
             font-weight: 600;
             border: 1px solid #30363d;
             background-color: #21262d;
             color: #e6edf3;
-            margin-right: 6px;
+            max-width: 100%;
+            overflow-wrap: anywhere;
         }
         .cr-sev-critical { background: rgba(248,81,73,0.16); border-color: #f85149; color: #ff7b72; }
         .cr-sev-high { background: rgba(219,109,40,0.16); border-color: #db6d28; color: #ffa657; }
@@ -156,22 +200,46 @@ def inject_global_styles() -> None:
             display: flex;
             justify-content: space-between;
             align-items: center;
+            flex-wrap: wrap;
+            gap: 8px;
             background: #161b22;
             border: 1px solid #30363d;
             border-bottom: none;
             border-radius: 8px 8px 0 0;
-            padding: 8px 14px;
+            padding: 10px 16px;
             font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-            font-size: 0.82rem;
+            font-size: 0.85rem;
             color: #c9d1d9;
+            overflow-wrap: anywhere;
         }
-        textarea[aria-label="Python Source Code"] {
+        textarea[aria-label="Source Code"] {
             font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace !important;
-            font-size: 0.86rem !important;
-            line-height: 1.5 !important;
+            font-size: 0.88rem !important;
+            line-height: 1.55 !important;
+            padding: 14px !important;
             background-color: #0d1117 !important;
             border: 1px solid #30363d !important;
             border-radius: 0 0 8px 8px !important;
+        }
+        .cr-issue-block {
+            margin: 10px 0;
+            line-height: 1.6;
+            color: #e6edf3;
+            font-size: 0.94rem;
+            overflow-wrap: anywhere;
+        }
+        @media (max-width: 900px) {
+            .block-container {
+                padding: 1.25rem 1rem 2.5rem 1rem;
+            }
+            [data-testid="stHorizontalBlock"] {
+                flex-wrap: wrap !important;
+                gap: 12px !important;
+            }
+            [data-testid="column"] {
+                min-width: 100% !important;
+                flex: 1 1 100% !important;
+            }
         }
         </style>
         """,
@@ -223,24 +291,9 @@ def render_code_viewer(
     code: str, filename: str = "snippet.py", language: str = "python"
 ) -> None:
     """Render a read-only IDE-style syntax-highlighted code block with line numbers."""
-    lines = code.splitlines() or [""]
-    rows = []
-    for idx, line in enumerate(lines, start=1):
-        rows.append(
-            f'<div style="display:flex;padding:1px 10px;">'
-            f'<span style="width:42px;flex-shrink:0;color:#6e7681;text-align:right;padding-right:12px;user-select:none;">{idx}</span>'
-            f'<span style="white-space:pre;overflow-x:auto;">{_highlight_code_line(line, language)}</span>'
-            f"</div>"
-        )
-    html_block = (
-        f'<div style="background:#0d1117;border:1px solid #30363d;border-radius:8px;overflow:hidden;margin-bottom:12px;">'
-        f'<div style="background:#161b22;border-bottom:1px solid #30363d;padding:7px 14px;font-size:0.8rem;color:#8b949e;'
-        f'font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;">{html.escape(filename)} · {len(lines)} lines · {html.escape(language)}</div>'
-        f'<div style="max-height:300px;overflow:auto;padding:8px 0;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:0.82rem;line-height:1.45;color:#e6edf3;">'
-        f'{"".join(rows)}'
-        f"</div></div>"
-    )
-    st.markdown(html_block, unsafe_allow_html=True)
+    normalized = _normalize_multiline_code(code)
+    st.caption(f"{filename} · {len(normalized.splitlines()) or 1} lines · {language}")
+    st.code(normalized, language=language, line_numbers=True, wrap_lines=False)
 
 
 def normalize_report_fields(
@@ -298,13 +351,14 @@ def render_review_summary_bar(
     for col, label, val, color in cards:
         with col:
             st.markdown(
-                f'<div class="cr-card" style="padding:12px 14px;">'
+                f'<div class="cr-card cr-metric-card" style="min-height:92px;padding:14px 16px;">'
                 f'<div class="cr-metric-label">{label}</div>'
-                f'<div class="cr-metric-value" style="font-size:1.3rem;color:{color};">{val}</div>'
+                f'<div class="cr-metric-value" style="font-size:1.35rem;color:{color};">{val}</div>'
                 f"</div>",
                 unsafe_allow_html=True,
             )
 
+    st.write("")
     if summary:
         st.info(f"**Review Summary:** {summary}")
 
@@ -369,23 +423,33 @@ def render_detailed_findings(
             f"#{idx} [{sev}] {cat} · {fname} ({line_text})", expanded=(idx == 1)
         ):
             st.markdown(
+                f'<div class="cr-badge-row">'
                 f'<span class="cr-badge {sev_cls}">{html.escape(sev)}</span>'
                 f'<span class="cr-badge">{html.escape(cat)}</span>'
                 f"{source_badge}"
-                f'<span class="cr-badge">{html.escape(fname)} · {line_text}</span>',
+                f'<span class="cr-badge">{html.escape(fname)} · {line_text}</span>'
+                f"</div>",
                 unsafe_allow_html=True,
             )
-            st.write("")
 
             if item.get("original_code_snippet"):
                 st.markdown("**Original Problematic Code:**")
                 st.code(item["original_code_snippet"], language=language)
 
-            st.markdown(f"**What is wrong:** {item.get('explanation', '')}")
+            st.markdown(
+                f'<div class="cr-issue-block"><b>What is wrong:</b> {html.escape(str(item.get("explanation", "")))}</div>',
+                unsafe_allow_html=True,
+            )
             if item.get("why_is_it_wrong"):
-                st.markdown(f"**Why it is wrong:** {item['why_is_it_wrong']}")
+                st.markdown(
+                    f'<div class="cr-issue-block"><b>Why it is wrong:</b> {html.escape(str(item["why_is_it_wrong"]))}</div>',
+                    unsafe_allow_html=True,
+                )
 
-            st.markdown(f"**What should be changed:** {item.get('suggested_fix', '')}")
+            st.markdown(
+                f'<div class="cr-issue-block"><b>What should be changed:</b> {html.escape(str(item.get("suggested_fix", "")))}</div>',
+                unsafe_allow_html=True,
+            )
 
             if item.get("suggested_replacement_code"):
                 st.markdown("**Suggested Replacement Code** *(use copy icon on the right)*:")
@@ -394,11 +458,12 @@ def render_detailed_findings(
                     language=language,
                 )
             else:
-                st.caption("**Suggested Replacement Code:** Suggested fix not available.")
+                st.caption("Suggested replacement snippet not available for this finding.")
 
             if item.get("why_replacement_is_better"):
                 st.markdown(
-                    f"**Why replacement is correct:** {item['why_replacement_is_better']}"
+                    f'<div class="cr-issue-block"><b>Why replacement is correct:</b> {html.escape(str(item["why_replacement_is_better"]))}</div>',
+                    unsafe_allow_html=True,
                 )
 
             if item.get("disagreement_note"):
@@ -439,8 +504,27 @@ def render_side_by_side_comparison(
     has_full_fix = bool(
         improved_code.strip() and improved_code.strip() != original_code.strip()
     )
-    if not improved_code.strip():
-        improved_code = original_code
+    if not has_full_fix:
+        st.caption(
+            "Complete corrected file is not available (no full-file changes returned). "
+            "Showing original code and any line-level replacement snippets below."
+        )
+        st.code(original_code, language=language, line_numbers=True, wrap_lines=False)
+        snippets = [
+            f for f in findings if f.get("suggested_replacement_code")
+        ]
+        if snippets:
+            for idx, item in enumerate(snippets, start=1):
+                ln = item.get("line_number")
+                lbl = f"Line {ln}" if ln is not None else f"Snippet #{idx}"
+                st.markdown(f"**{lbl} — Suggested Replacement:**")
+                st.code(
+                    _normalize_multiline_code(str(item["suggested_replacement_code"])),
+                    language=language,
+                    line_numbers=True,
+                    wrap_lines=False,
+                )
+        return
 
     orig_lines = original_code.splitlines()
     impr_lines = improved_code.splitlines()
@@ -607,8 +691,8 @@ def render_side_by_side_comparison(
         </div>
         <div>{copy_btn_html}</div>
       </div>
-      <div style="max-height:{frame_height - 54}px;overflow-y:auto;overflow-x:hidden;">
-        <table style="width:100%;table-layout:fixed;border-collapse:collapse;font-size:12.5px;line-height:1.55;">
+      <div style="max-height:{frame_height - 54}px;overflow:auto;">
+        <table style="width:100%;min-width:740px;table-layout:fixed;border-collapse:collapse;font-size:12.5px;line-height:1.6;">
           <thead>
             <tr style="background:#161b22;border-bottom:1px solid #30363d;position:sticky;top:0;z-index:2;font-family:system-ui,-apple-system,sans-serif;font-size:12px;color:#8b949e;">
               <th colspan="3" style="text-align:left;padding:8px 14px;border-right:1px solid #30363d;font-weight:600;">

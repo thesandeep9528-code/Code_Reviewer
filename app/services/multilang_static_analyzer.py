@@ -42,6 +42,11 @@ _DEBUG_PATTERN = re.compile(
     r"\b(console\.log|System\.out\.print(ln)?|fmt\.Print(ln|f)?|println!)\s*\("
 )
 _EMPTY_CATCH_PATTERN = re.compile(r"\bcatch\s*(\([^)]*\))?\s*\{\s*\}")
+_SQL_CONCAT_PATTERN = re.compile(
+    r"""(?i)\b(SELECT|INSERT|UPDATE|DELETE)\b[^;\n]*(\+|\$\{)"""
+)
+_LOOSE_EQ_PATTERN = re.compile(r"(?<![=!<>])(==|!=)(?!=)")
+_ZERO_DIV_PATTERN = re.compile(r"(?<![/])/(?![/*])\s*0\b")
 
 
 class MultiLangPatternAnalyzer:
@@ -104,6 +109,42 @@ class MultiLangPatternAnalyzer:
                         line_number=lineno,
                         error_code="ML_QUAL002",
                         description=f"Line exceeds 120 characters ({len(line)} chars).",
+                    )
+                )
+
+            if _SQL_CONCAT_PATTERN.search(line):
+                findings.append(
+                    StaticFinding(
+                        tool="ast",
+                        category="Security",
+                        severity=IssueSeverity.HIGH,
+                        line_number=lineno,
+                        error_code="ML_SEC003",
+                        description="Possible SQL injection via string concatenation/interpolation; use parameterized queries.",
+                    )
+                )
+
+            if language in {"javascript", "typescript"} and _LOOSE_EQ_PATTERN.search(line):
+                findings.append(
+                    StaticFinding(
+                        tool="ast",
+                        category="Logical Bug",
+                        severity=IssueSeverity.LOW,
+                        line_number=lineno,
+                        error_code="ML_LOG001",
+                        description="Loose equality (== or !=) can cause type-coercion bugs; prefer === or !==.",
+                    )
+                )
+
+            if _ZERO_DIV_PATTERN.search(line):
+                findings.append(
+                    StaticFinding(
+                        tool="ast",
+                        category="Edge Case",
+                        severity=IssueSeverity.HIGH,
+                        line_number=lineno,
+                        error_code="ML_EDGE001",
+                        description="Division by zero literal detected.",
                     )
                 )
 
