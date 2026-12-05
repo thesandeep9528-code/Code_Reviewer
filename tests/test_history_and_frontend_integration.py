@@ -117,6 +117,13 @@ def test_before_after_multiline_and_all_languages_highlighting(
         assert "rgba(248, 81, 73, 0.28)" in captured[0]
         assert "rgba(46, 160, 67, 0.28)" in captured[0]
         assert 'id="orig-line-2"' in captured[0]
+        assert 'id="cr-left-scroll"' in captured[0]
+        assert 'id="cr-right-scroll"' in captured[0]
+        assert "grid-template-columns: repeat(2, minmax(0, 1fr))" in captured[0]
+        assert "min-width: 820px" in captured[0]
+        assert 'class="diff-line diff-removed' in captured[0]
+        assert 'class="diff-line diff-added' in captured[0]
+        assert "addEventListener(\"scroll\"" in captured[0]
 
 
 def test_line_level_replacements_render_as_red_green_patch_preview(
@@ -158,6 +165,19 @@ def test_line_level_replacements_render_as_red_green_patch_preview(
     assert "Copy Patch Preview" in captured[0]
     assert "rgba(248, 81, 73, 0.28)" in captured[0]
     assert "rgba(46, 160, 67, 0.28)" in captured[0]
+    assert 'class="diff-panel-title"' in captured[0]
+    assert 'class="diff-line-number">2</span>' in captured[0]
+    assert 'class="diff-marker">-</span>' in captured[0]
+    assert 'class="diff-marker">+</span>' in captured[0]
+    left_panel = captured[0].partition('id="cr-left-scroll"')[2].partition(
+        "</section>"
+    )[0]
+    right_panel = captured[0].partition('id="cr-right-scroll"')[2].partition(
+        "</section>"
+    )[0]
+    assert left_panel.count('class="diff-line ') == right_panel.count(
+        'class="diff-line '
+    )
     assert captions and "line-level suggestions" in captions[0]
 
 

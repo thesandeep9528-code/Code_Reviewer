@@ -678,65 +678,48 @@ def render_side_by_side_comparison(
                 r_state = "add" if ln_r is not None else "empty"
                 aligned_rows.append((ln_l, txt_l, l_state, ln_r, txt_r, r_state))
 
-    table_rows_html: list[str] = []
-    for ln_l, txt_l, l_state, ln_r, txt_r, r_state in aligned_rows:
+    left_rows_html: list[str] = []
+    right_rows_html: list[str] = []
+    for row_index, (ln_l, txt_l, l_state, ln_r, txt_r, r_state) in enumerate(
+        aligned_rows
+    ):
         is_focus = focus_line is not None and ln_l == focus_line
-        row_outline = "outline: 1px solid #58a6ff; outline-offset: -1px;" if is_focus else ""
-
-        if l_state == "err":
-            l_bg = "rgba(248, 81, 73, 0.28)"
-            l_num_bg = "rgba(248, 81, 73, 0.38)"
-            l_border = "border-left: 4px solid #f85149;"
-            l_sym = '<span style="color:#ff7b72;">−</span>'
-        elif l_state == "warn":
-            l_bg = "rgba(210, 153, 34, 0.24)"
-            l_num_bg = "rgba(210, 153, 34, 0.34)"
-            l_border = "border-left: 4px solid #d29922;"
-            l_sym = '<span style="color:#e3b341;">!</span>'
-        elif l_state == "empty":
-            l_bg = "rgba(22, 27, 34, 0.70)"
-            l_num_bg = "rgba(22, 27, 34, 0.90)"
-            l_border = "border-left: 4px solid transparent;"
-            l_sym = ""
-        else:
-            l_bg = "transparent"
-            l_num_bg = "transparent"
-            l_border = "border-left: 4px solid transparent;"
-            l_sym = ""
-
-        if r_state == "add":
-            r_bg = "rgba(46, 160, 67, 0.28)"
-            r_num_bg = "rgba(46, 160, 67, 0.38)"
-            r_border = "border-left: 4px solid #3fb950;"
-            r_sym = '<span style="color:#7ee787;">+</span>'
-        elif r_state == "empty":
-            r_bg = "rgba(22, 27, 34, 0.70)"
-            r_num_bg = "rgba(22, 27, 34, 0.90)"
-            r_border = "border-left: 4px solid transparent;"
-            r_sym = ""
-        else:
-            r_bg = "transparent"
-            r_num_bg = "transparent"
-            r_border = "border-left: 4px solid transparent;"
-            r_sym = ""
-
-        row_id = f'id="orig-line-{ln_l}"' if ln_l is not None else ""
+        focus_class = " is-focus" if is_focus else ""
+        l_state_class = {
+            "err": "diff-removed",
+            "warn": "diff-warning",
+            "empty": "diff-empty",
+        }.get(l_state, "diff-unchanged")
+        r_state_class = {
+            "add": "diff-added",
+            "empty": "diff-empty",
+        }.get(r_state, "diff-unchanged")
         l_num_str = str(ln_l) if ln_l is not None else ""
         r_num_str = str(ln_r) if ln_r is not None else ""
-        l_code_html = _highlight_code_line(txt_l, language) if ln_l is not None else "&nbsp;"
-        r_code_html = _highlight_code_line(txt_r, language) if ln_r is not None else "&nbsp;"
+        l_sym = "-" if l_state == "err" else "!" if l_state == "warn" else ""
+        r_sym = "+" if r_state == "add" else ""
+        l_code_html = (
+            _highlight_code_line(txt_l, language) if ln_l is not None else "&nbsp;"
+        )
+        r_code_html = (
+            _highlight_code_line(txt_r, language) if ln_r is not None else "&nbsp;"
+        )
+        left_id = f' id="orig-line-{ln_l}"' if ln_l is not None else ""
 
-        table_rows_html.append(
-            f'<tr class="diff-row" {row_id} style="{row_outline}">'
-            f'<td style="width:40px;text-align:right;padding:3px 8px;color:#6e7681;background:{l_num_bg};{l_border}user-select:none;vertical-align:top;">{l_num_str}</td>'
-            f'<td style="width:20px;text-align:center;padding:3px 2px;background:{l_bg};font-weight:700;user-select:none;vertical-align:top;">{l_sym}</td>'
-            f'<td style="width:calc(50% - 60px);padding:0;background:{l_bg};border-right:1px solid #30363d;vertical-align:top;">'
-            f'<div style="padding:3px 12px;white-space:pre;overflow-x:auto;">{l_code_html}</div></td>'
-            f'<td style="width:40px;text-align:right;padding:3px 8px;color:#6e7681;background:{r_num_bg};{r_border}user-select:none;vertical-align:top;">{r_num_str}</td>'
-            f'<td style="width:20px;text-align:center;padding:3px 2px;background:{r_bg};font-weight:700;user-select:none;vertical-align:top;">{r_sym}</td>'
-            f'<td style="width:calc(50% - 60px);padding:0;background:{r_bg};vertical-align:top;">'
-            f'<div style="padding:3px 12px;white-space:pre;overflow-x:auto;">{r_code_html}</div></td>'
-            f"</tr>"
+        left_rows_html.append(
+            f'<div class="diff-line {l_state_class}{focus_class}"{left_id}>'
+            f'<span class="diff-line-number">{l_num_str}</span>'
+            f'<span class="diff-marker">{l_sym}</span>'
+            f'<code class="diff-code">{l_code_html}</code>'
+            "</div>"
+        )
+        right_rows_html.append(
+            f'<div class="diff-line {r_state_class}{focus_class}" '
+            f'id="after-row-{row_index}">'
+            f'<span class="diff-line-number">{r_num_str}</span>'
+            f'<span class="diff-marker">{r_sym}</span>'
+            f'<code class="diff-code">{r_code_html}</code>'
+            "</div>"
         )
 
     copy_btn_html = ""
@@ -767,14 +750,33 @@ def render_side_by_side_comparison(
             "</script>"
         )
 
-    scroll_js = (
-        f'<script>var el=document.getElementById("orig-line-{focus_line}");'
-        f'if(el){{el.scrollIntoView({{behavior:"smooth",block:"center"}});}}</script>'
-        if focus_line is not None
-        else ""
-    )
-
-    frame_height = min(max(len(aligned_rows) * 26 + 108, 240), 640)
+    content_height = min(max(len(aligned_rows) * 26, 132), 532)
+    frame_height = content_height + 108
+    focus_scroll_js = ""
+    if focus_line is not None:
+        focus_scroll_js = (
+            f'var focus=document.getElementById("orig-line-{focus_line}");'
+            'if(focus){left.scrollTop=focus.offsetTop;}'
+        )
+    scroll_js = f"""
+    <script>
+      (function() {{
+        var left = document.getElementById("cr-left-scroll");
+        var right = document.getElementById("cr-right-scroll");
+        if (!left || !right) return;
+        var syncing = false;
+        function sync(source, target) {{
+          if (syncing) return;
+          syncing = true;
+          target.scrollTop = source.scrollTop;
+          requestAnimationFrame(function() {{ syncing = false; }});
+        }}
+        left.addEventListener("scroll", function() {{ sync(left, right); }});
+        right.addEventListener("scroll", function() {{ sync(right, left); }});
+        {focus_scroll_js}
+      }})();
+    </script>
+    """
     panel_html = f"""
     <!DOCTYPE html>
     <html>
@@ -782,47 +784,77 @@ def render_side_by_side_comparison(
       <meta charset="utf-8" />
       <style>
         * {{ box-sizing: border-box; }}
-        html, body {{ margin: 0; padding: 0; background: transparent; }}
-        .diff-row:hover td {{ filter: brightness(1.12); }}
+        html, body {{ width: 100%; margin: 0; padding: 0; background: transparent; }}
+        body {{ overflow: hidden; color: #e6edf3; }}
+        .diff-shell {{ width: 100%; overflow: hidden; background: #0d1117; border: 1px solid #30363d; border-radius: 10px; font-family: system-ui,-apple-system,sans-serif; }}
+        .diff-toolbar {{ display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 16px; background: #161b22; border-bottom: 1px solid #30363d; font-size: 12.5px; }}
+        .diff-legend {{ display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }}
+        .diff-viewport {{ width: 100%; overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain; }}
+        .diff-columns {{ display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); min-width: 820px; }}
+        .diff-panel {{ min-width: 0; background: #0d1117; }}
+        .diff-panel + .diff-panel {{ border-left: 1px solid #30363d; }}
+        .diff-panel-title {{ height: 36px; padding: 9px 14px; background: #161b22; border-bottom: 1px solid #30363d; color: #8b949e; font-size: 12px; font-weight: 600; }}
+        .diff-content {{ height: {content_height}px; overflow: auto; overscroll-behavior: contain; scrollbar-gutter: stable; font-family: 'JetBrains Mono','Fira Code',ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; font-size: 12.5px; line-height: 20px; }}
+        .diff-line {{ display: grid; grid-template-columns: 44px 24px max-content; width: max-content; min-width: 100%; height: 26px; color: #e6edf3; }}
+        .diff-line:hover {{ filter: brightness(1.12); }}
+        .diff-line-number {{ position: sticky; left: 0; z-index: 1; width: 44px; padding: 3px 8px; background: #0d1117; color: #6e7681; text-align: right; user-select: none; }}
+        .diff-marker {{ position: sticky; left: 44px; z-index: 1; width: 24px; padding: 3px 2px; background: #0d1117; color: #8b949e; text-align: center; font-weight: 700; user-select: none; }}
+        .diff-code {{ display: block; min-width: 100%; padding: 3px 12px; color: inherit; white-space: pre; font: inherit; }}
+        .diff-removed {{ background: rgba(248, 81, 73, 0.28); }}
+        .diff-removed .diff-line-number, .diff-removed .diff-marker {{ background: rgba(248, 81, 73, 0.38); }}
+        .diff-removed .diff-marker {{ color: #ff7b72; }}
+        .diff-removed .diff-code {{ border-left: 3px solid #f85149; }}
+        .diff-added {{ background: rgba(46, 160, 67, 0.28); }}
+        .diff-added .diff-line-number, .diff-added .diff-marker {{ background: rgba(46, 160, 67, 0.38); }}
+        .diff-added .diff-marker {{ color: #7ee787; }}
+        .diff-added .diff-code {{ border-left: 3px solid #3fb950; }}
+        .diff-warning {{ background: rgba(210, 153, 34, 0.24); }}
+        .diff-warning .diff-line-number, .diff-warning .diff-marker {{ background: rgba(210, 153, 34, 0.34); }}
+        .diff-warning .diff-marker {{ color: #e3b341; }}
+        .diff-empty {{ background: rgba(22, 27, 34, 0.7); }}
+        .is-focus {{ outline: 1px solid #58a6ff; outline-offset: -1px; }}
         ::-webkit-scrollbar {{ width: 8px; height: 8px; }}
         ::-webkit-scrollbar-track {{ background: #0d1117; }}
         ::-webkit-scrollbar-thumb {{ background: #30363d; border-radius: 4px; }}
       </style>
     </head>
     <body>
-    <div style="font-family:'JetBrains Mono','Fira Code',ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;color:#e6edf3;background:#0d1117;border:1px solid #30363d;border-radius:10px;overflow:hidden;">
-      <div style="display:flex;justify-content:space-between;align-items:center;padding:10px 16px;background:#161b22;border-bottom:1px solid #30363d;font-family:system-ui,-apple-system,sans-serif;font-size:12.5px;">
-        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+    <div class="diff-shell">
+      <div class="diff-toolbar">
+        <div class="diff-legend">
           <span style="background:rgba(46,160,67,0.16);border:1px solid rgba(46,160,67,0.4);color:#7ee787;padding:2px 8px;border-radius:999px;font-weight:600;">+{additions} additions</span>
           <span style="background:rgba(248,81,73,0.16);border:1px solid rgba(248,81,73,0.4);color:#ff7b72;padding:2px 8px;border-radius:999px;font-weight:600;">−{deletions} deletions</span>
           <span style="color:#30363d;">|</span>
-          <span style="color:#ff7b72;">− Problematic</span>
+          <span style="color:#ff7b72;">- Removed</span>
           <span style="color:#e3b341;">! Warning</span>
           <span style="color:#7ee787;">+ Suggested Fix</span>
-          <span style="color:#8b949e;margin-left:6px;">({html.escape(language)})</span>
+          <span style="color:#8b949e;">({html.escape(language)})</span>
         </div>
         <div>{copy_btn_html}</div>
       </div>
-      <div style="max-height:{frame_height - 54}px;overflow:auto;">
-        <table style="width:100%;min-width:740px;table-layout:fixed;border-collapse:collapse;font-size:12.5px;line-height:1.6;">
-          <thead>
-            <tr style="background:#161b22;border-bottom:1px solid #30363d;position:sticky;top:0;z-index:2;font-family:system-ui,-apple-system,sans-serif;font-size:12px;color:#8b949e;">
-              <th colspan="3" style="text-align:left;padding:8px 14px;border-right:1px solid #30363d;font-weight:600;">
+      <div class="diff-viewport">
+        <div class="diff-columns">
+          <section class="diff-panel">
+            <div class="diff-panel-title">
                 <span style="color:#ff7b72;margin-right:6px;">●</span>Original Code
-              </th>
-              <th colspan="3" style="text-align:left;padding:8px 14px;font-weight:600;">
+            </div>
+            <div id="cr-left-scroll" class="diff-content">
+              {"".join(left_rows_html)}
+            </div>
+          </section>
+          <section class="diff-panel">
+            <div class="diff-panel-title">
                 <span style="color:#7ee787;margin-right:6px;">●</span>
                 {"Suggested Patch Preview" if is_patch_preview else "Suggested Fixed Code"}
                 <span style="font-weight:400;color:#6e7681;">
                   {"(Line-Level Suggestions — Not a Complete Fix)" if is_patch_preview else "(Preview — Not Auto-Applied)"}
                 </span>
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {"".join(table_rows_html)}
-          </tbody>
-        </table>
+            </div>
+            <div id="cr-right-scroll" class="diff-content">
+              {"".join(right_rows_html)}
+            </div>
+          </section>
+        </div>
       </div>
     </div>
     {copy_payload_script}
