@@ -13,8 +13,9 @@ from frontend.backend_config import load_backend_settings_from_secrets
 def test_demo_button_fills_email_and_password(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Clicking the demo button prefills both sign-in fields."""
-    monkeypatch.setenv("DEMO_LOGIN_ENABLED", "true")
+    """Demo credentials and click-to-autofill are available by default."""
+    monkeypatch.delenv("DEMO_LOGIN_ENABLED", raising=False)
+    monkeypatch.setattr("demo_account.dotenv_values", lambda _: {})
     app = AppTest.from_file("frontend/app.py").run(timeout=20)
 
     demo_button = next(
@@ -24,6 +25,18 @@ def test_demo_button_fills_email_and_password(
 
     assert app.text_input[0].value == DEMO_LOGIN_EMAIL
     assert app.text_input[1].value == DEMO_LOGIN_PASSWORD
+    assert not app.exception
+
+
+def test_demo_login_can_be_disabled(monkeypatch: pytest.MonkeyPatch) -> None:
+    """An explicit false setting hides the public demo credentials."""
+    monkeypatch.setenv("DEMO_LOGIN_ENABLED", "false")
+    app = AppTest.from_file("frontend/app.py").run(timeout=20)
+
+    assert not any(
+        button.label == "Use demo credentials" for button in app.button
+    )
+    assert not app.info
     assert not app.exception
 
 

@@ -400,12 +400,12 @@ example:
 ```toml
 OPENAI_API_KEY = "your-openai-api-key"
 AUTH_SECRET_KEY = "replace-with-a-long-random-secret"
-DEMO_LOGIN_ENABLED = true
 ```
 
-Only add `DEMO_LOGIN_ENABLED = true` if you intend to expose the public demo
-credentials. The app stores user accounts and review history in local JSON
-files; Streamlit Cloud may discard those files when the app restarts.
+The public demo credentials and click-to-fill button are enabled by default.
+Set `DEMO_LOGIN_ENABLED = false` in Secrets if you want to disable demo access.
+The app stores user accounts and review history in local JSON files; Streamlit
+Cloud may discard those files when the app restarts.
 
 ---
 

@@ -38,7 +38,7 @@ class Settings(BaseSettings):
     auth_users_file_path: str = Field(default="data/users.json")
     auth_token_expire_hours: int = Field(default=24, ge=1, le=720)
     auth_required: bool = Field(default=False)
-    demo_login_enabled: bool = Field(default=False)
+    demo_login_enabled: bool = Field(default=True)
 
 
 @lru_cache

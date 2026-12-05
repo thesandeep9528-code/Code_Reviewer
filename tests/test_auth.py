@@ -96,14 +96,15 @@ async def test_login_invalid_credentials_and_invalid_token_rejected(
     assert bad_token.status_code == 401
 
 
-def test_demo_account_is_seeded_only_when_enabled(tmp_path: object) -> None:
-    """The demo credentials authenticate only when demo login is enabled."""
+def test_demo_account_is_seeded_by_default_and_can_be_disabled(
+    tmp_path: object,
+) -> None:
+    """Demo credentials authenticate by default but can be explicitly disabled."""
     users_path = str(tmp_path) + "/demo_users.json"
     settings = Settings(
         app_env="test",
         auth_secret_key="test-secret-key-for-pytest",
         auth_users_file_path=users_path,
-        demo_login_enabled=True,
     )
     user_store = UserStore(users_path)
     auth_service = AuthService(settings=settings, user_store=user_store)
