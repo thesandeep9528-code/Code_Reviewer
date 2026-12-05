@@ -45,14 +45,20 @@ def test_backend_settings_load_from_streamlit_secrets(
 ) -> None:
     """Cloud settings are available to FastAPI before its first request."""
     monkeypatch.delenv("AUTH_SECRET_KEY", raising=False)
+    monkeypatch.setenv("OPENAI_API_KEY", "stale-environment-key")
     monkeypatch.setenv("DEMO_LOGIN_ENABLED", "false")
     monkeypatch.setattr(
         "frontend.backend_config.st.secrets",
-        {"AUTH_SECRET_KEY": "test-auth-secret", "DEMO_LOGIN_ENABLED": True},
+        {
+            "AUTH_SECRET_KEY": "test-auth-secret",
+            "OPENAI_API_KEY": "cloud-test-key",
+            "DEMO_LOGIN_ENABLED": True,
+        },
     )
 
     load_backend_settings_from_secrets()
     assert os.environ["AUTH_SECRET_KEY"] == "test-auth-secret"
+    assert os.environ["OPENAI_API_KEY"] == "cloud-test-key"
     assert os.environ["DEMO_LOGIN_ENABLED"] == "True"
 
 

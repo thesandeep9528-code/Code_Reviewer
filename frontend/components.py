@@ -416,6 +416,25 @@ def render_review_summary_bar(
     st.write("")
     if summary:
         st.info(f"**Review Summary:** {summary}")
+    if data.get("ai_analysis_status") == "degraded":
+        limitations = data.get("analysis_limitations")
+        detail = ""
+        if isinstance(limitations, list):
+            detail = next(
+                (
+                    str(item)
+                    for item in limitations
+                    if "AI analysis unavailable or malformed" in str(item)
+                ),
+                "",
+            )
+        warning = (
+            "AI code suggestions are unavailable; this report contains static "
+            "analysis only. Check the Streamlit Cloud OPENAI_API_KEY and model access."
+        )
+        if detail:
+            warning = f"{warning} {detail}"
+        st.warning(warning)
 
     f_col1, f_col2 = st.columns(2)
     with f_col1:

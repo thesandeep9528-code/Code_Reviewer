@@ -201,6 +201,46 @@ def test_unanchored_replacement_renders_snippet_comparison(
     assert "rgba(46, 160, 67, 0.28)" in captured[0]
 
 
+def test_degraded_review_explains_missing_ai_suggestions(
+    monkeypatch: object,
+) -> None:
+    """The report surfaces a safe reason when AI enrichment cannot return fixes."""
+    from contextlib import nullcontext
+
+    import frontend.components as frontend_components
+
+    warnings: list[str] = []
+    monkeypatch.setattr(
+        frontend_components.st,
+        "columns",
+        lambda count: [nullcontext() for _ in range(count)],
+    )
+    monkeypatch.setattr(frontend_components.st, "markdown", lambda *args, **kwargs: None)
+    monkeypatch.setattr(frontend_components.st, "write", lambda *args, **kwargs: None)
+    monkeypatch.setattr(frontend_components.st, "warning", warnings.append)
+    monkeypatch.setattr(
+        frontend_components.st,
+        "selectbox",
+        lambda label, options, **kwargs: options[0],
+    )
+
+    frontend_components.render_review_summary_bar(
+        {
+            "ai_analysis_status": "degraded",
+            "analysis_limitations": [
+                "AI analysis unavailable or malformed (authentication_error); "
+                "report contains deterministic static findings only."
+            ],
+        },
+        [],
+        "",
+    )
+
+    assert len(warnings) == 1
+    assert "authentication_error" in warnings[0]
+    assert "static analysis only" in warnings[0]
+
+
 async def test_direct_review_saves_to_history_and_can_be_reopened(
     api_client: httpx.AsyncClient, mock_openai_sdk: MagicMock
 ) -> None:
