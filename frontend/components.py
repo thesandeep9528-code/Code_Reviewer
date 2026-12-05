@@ -710,7 +710,7 @@ def render_side_by_side_comparison(
             "</script>"
         )
 
-    content_height = min(max(len(aligned_rows) * 26, 132), 532)
+    content_height = min(max(len(aligned_rows) * 28, 132), 532)
     frame_height = content_height + 108
     focus_scroll_js = ""
     if focus_line is not None:
@@ -750,22 +750,22 @@ def render_side_by_side_comparison(
         .diff-toolbar {{ display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 16px; background: #161b22; border-bottom: 1px solid #30363d; font-size: 12.5px; }}
         .diff-legend {{ display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }}
         .diff-viewport {{ width: 100%; overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain; }}
-        .diff-columns {{ display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); min-width: 820px; }}
-        .diff-panel {{ min-width: 0; background: #0d1117; }}
+        .diff-columns {{ display: flex; width: 100%; min-width: 820px; }}
+        .diff-panel {{ flex: 1 1 0; width: 50%; min-width: 0; overflow: hidden; background: #0d1117; }}
         .diff-panel + .diff-panel {{ border-left: 1px solid #30363d; }}
-        .diff-panel-title {{ height: 36px; padding: 9px 14px; background: #161b22; border-bottom: 1px solid #30363d; color: #8b949e; font-size: 12px; font-weight: 600; }}
-        .diff-content {{ height: {content_height}px; overflow: auto; overscroll-behavior: contain; scrollbar-gutter: stable; font-family: 'JetBrains Mono','Fira Code',ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; font-size: 12.5px; line-height: 20px; }}
-        .diff-line {{ display: grid; grid-template-columns: 44px 24px max-content; width: max-content; min-width: 100%; height: 26px; color: #e6edf3; }}
+        .diff-panel-title {{ height: 36px; padding: 9px 14px; overflow: hidden; background: #161b22; border-bottom: 1px solid #30363d; color: #8b949e; font-size: 12px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }}
+        .diff-content {{ width: 100%; min-width: 0; height: {content_height}px; overflow: auto; overscroll-behavior: contain; scrollbar-gutter: stable; font-family: 'JetBrains Mono','Fira Code',ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; font-size: 13.5px; line-height: 22px; }}
+        .diff-line {{ display: grid; grid-template-columns: 44px 24px max-content; width: max-content; min-width: 100%; height: 28px; color: #e6edf3; }}
         .diff-line:hover {{ filter: brightness(1.12); }}
-        .diff-line-number {{ position: sticky; left: 0; z-index: 1; width: 44px; padding: 3px 8px; background: #0d1117; color: #6e7681; text-align: right; user-select: none; }}
-        .diff-marker {{ position: sticky; left: 44px; z-index: 1; width: 24px; padding: 3px 2px; background: #0d1117; color: #8b949e; text-align: center; font-weight: 700; user-select: none; }}
-        .diff-code {{ display: block; min-width: 100%; padding: 3px 12px; color: inherit; white-space: pre; font: inherit; }}
-        .diff-removed {{ background: rgba(248, 81, 73, 0.28); }}
-        .diff-removed .diff-line-number, .diff-removed .diff-marker {{ background: rgba(248, 81, 73, 0.38); }}
+        .diff-line-number {{ position: sticky; left: 0; z-index: 1; width: 44px; padding: 4px 8px; background: #0d1117; color: #6e7681; text-align: right; user-select: none; }}
+        .diff-marker {{ position: sticky; left: 44px; z-index: 1; width: 24px; padding: 4px 2px; background: #0d1117; color: #8b949e; text-align: center; font-weight: 700; user-select: none; }}
+        .diff-code {{ display: block; min-width: 100%; padding: 4px 12px; color: inherit; white-space: pre; font: inherit; }}
+        .diff-removed {{ background: rgba(248, 81, 73, 0.36); }}
+        .diff-removed .diff-line-number, .diff-removed .diff-marker {{ background: rgba(248, 81, 73, 0.46); }}
         .diff-removed .diff-marker {{ color: #ff7b72; }}
         .diff-removed .diff-code {{ border-left: 3px solid #f85149; }}
-        .diff-added {{ background: rgba(46, 160, 67, 0.28); }}
-        .diff-added .diff-line-number, .diff-added .diff-marker {{ background: rgba(46, 160, 67, 0.38); }}
+        .diff-added {{ background: rgba(46, 160, 67, 0.36); }}
+        .diff-added .diff-line-number, .diff-added .diff-marker {{ background: rgba(46, 160, 67, 0.46); }}
         .diff-added .diff-marker {{ color: #7ee787; }}
         .diff-added .diff-code {{ border-left: 3px solid #3fb950; }}
         .diff-warning {{ background: rgba(210, 153, 34, 0.24); }}

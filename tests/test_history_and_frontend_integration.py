@@ -157,12 +157,13 @@ def test_before_after_multiline_and_all_languages_highlighting(
         assert "onclick=" not in captured[0]
         assert 'id="cr-copy-payload"' in captured[0]
         assert f"({lang})" in captured[0]
-        assert "rgba(248, 81, 73, 0.28)" in captured[0]
-        assert "rgba(46, 160, 67, 0.28)" in captured[0]
+        assert "rgba(248, 81, 73, 0.36)" in captured[0]
+        assert "rgba(46, 160, 67, 0.36)" in captured[0]
         assert 'id="orig-line-2"' in captured[0]
         assert 'id="cr-left-scroll"' in captured[0]
         assert 'id="cr-right-scroll"' in captured[0]
-        assert "grid-template-columns: repeat(2, minmax(0, 1fr))" in captured[0]
+        assert "display: flex; width: 100%; min-width: 820px;" in captured[0]
+        assert "flex: 1 1 0; width: 50%; min-width: 0; overflow: hidden;" in captured[0]
         assert "min-width: 820px" in captured[0]
         assert 'class="diff-line diff-removed' in captured[0]
         assert 'class="diff-line diff-added' in captured[0]
@@ -206,8 +207,8 @@ def test_line_level_replacements_render_as_red_green_patch_preview(
     assert len(captured) == 1
     assert "Suggested Patch Preview" in captured[0]
     assert "Copy Patch Preview" in captured[0]
-    assert "rgba(248, 81, 73, 0.28)" in captured[0]
-    assert "rgba(46, 160, 67, 0.28)" in captured[0]
+    assert "rgba(248, 81, 73, 0.36)" in captured[0]
+    assert "rgba(46, 160, 67, 0.36)" in captured[0]
     assert 'class="diff-panel-title"' in captured[0]
     assert 'class="diff-line-number">2</span>' in captured[0]
     assert 'class="diff-marker">-</span>' in captured[0]
@@ -258,8 +259,8 @@ def test_line_level_patch_previews_render_for_all_supported_languages(
         assert "Suggested Patch Preview" in captured[0]
         assert 'class="diff-marker">-</span>' in captured[0]
         assert 'class="diff-marker">+</span>' in captured[0]
-        assert "rgba(248, 81, 73, 0.28)" in captured[0]
-        assert "rgba(46, 160, 67, 0.28)" in captured[0]
+        assert "rgba(248, 81, 73, 0.36)" in captured[0]
+        assert "rgba(46, 160, 67, 0.36)" in captured[0]
         captured.clear()
 
 
@@ -320,8 +321,8 @@ def test_cpp_suggestion_without_full_file_renders_from_exact_snippet(
     assert "std::strncpy" in captured[0]
     assert 'class="diff-marker">-</span>' in captured[0]
     assert 'class="diff-marker">+</span>' in captured[0]
-    assert "rgba(248, 81, 73, 0.28)" in captured[0]
-    assert "rgba(46, 160, 67, 0.28)" in captured[0]
+    assert "rgba(248, 81, 73, 0.36)" in captured[0]
+    assert "rgba(46, 160, 67, 0.36)" in captured[0]
 
 
 def test_unanchored_replacement_renders_snippet_comparison(
@@ -361,8 +362,8 @@ def test_unanchored_replacement_renders_snippet_comparison(
     assert len(captured) == 1
     assert not labels
     assert "Suggested Patch Preview" in captured[0]
-    assert "rgba(248, 81, 73, 0.28)" in captured[0]
-    assert "rgba(46, 160, 67, 0.28)" in captured[0]
+    assert "rgba(248, 81, 73, 0.36)" in captured[0]
+    assert "rgba(46, 160, 67, 0.36)" in captured[0]
 
 
 def test_degraded_review_explains_missing_ai_suggestions(
