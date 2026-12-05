@@ -34,6 +34,6 @@ def load_backend_settings_from_secrets() -> None:
         try:
             value = st.secrets.get(key)
         except StreamlitSecretNotFoundError:
-            return
+            continue
         if value is not None:
             os.environ[key] = str(value)
