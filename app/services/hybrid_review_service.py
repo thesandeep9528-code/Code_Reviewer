@@ -149,7 +149,7 @@ class HybridReviewService:
         )
         improved_code = (
             ai_output.improved_code if ai_output is not None else request.code
-        )
+        ) or request.code
         if ai_output is not None and improved_code.strip() == request.code.strip():
             suggested_code = build_suggested_code(
                 request.code,

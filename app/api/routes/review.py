@@ -14,9 +14,9 @@ router = APIRouter(prefix="/api/v1", tags=["review"])
     "/review",
     response_model=CodeReviewResponse,
     status_code=status.HTTP_200_OK,
-    summary="Review Python source code",
+    summary="Review source code",
     description=(
-        "Submit Python source code for AI-powered static code review. "
+        "Submit supported source code for AI-powered static code review. "
         "Submitted code is never executed."
     ),
 )
@@ -25,7 +25,7 @@ async def review_code(
     review_service: ReviewService = Depends(get_review_service),
     history_store: ReviewHistoryStore = Depends(get_history_store),
 ) -> CodeReviewResponse:
-    """Analyze Python source code and return structured review findings."""
+    """Analyze submitted source code and return structured review findings."""
     result = await review_service.review_code(payload)
     history_store.save(
         review_type="AI Review",

@@ -2,6 +2,7 @@
 
 import json
 
+from app.core.languages import SUPPORTED_LANGUAGES
 from app.prompts.python_review import format_code_with_line_numbers
 from app.schemas.static_analysis import StaticFinding
 
@@ -13,7 +14,7 @@ Your responsibilities:
 2. Identify additional logical bugs, runtime errors, and edge cases that static tools missed.
 3. Do NOT repeat issues already listed in the static findings.
 4. Never invent line numbers or claim to have executed the code. Use null if a line number cannot be reliably identified.
-5. Provide clean, idiomatic corrected code in the same language as the submitted source in "improved_code".
+5. Provide the complete corrected file in the same language as the submitted source in "improved_code". If a complete file cannot be produced confidently, use an empty string and provide exact replacement snippets for safe line-level fixes.
 6. Every suggested_replacement_code must be a direct replacement for the referenced source lines. Do not return code in another language.
 7. Do NOT assign a quality score; scoring is computed deterministically by the backend.
 
@@ -47,7 +48,7 @@ Return ONLY a valid JSON object matching this exact schema:
       "why_replacement_is_better": "Why the suggested code is better."
     }
   ],
-  "improved_code": "Full improved code in the submitted language as a string."
+  "improved_code": "Full improved code in the submitted language, or an empty string when a complete corrected file is unavailable."
 }"""
 
 
@@ -59,7 +60,8 @@ def build_hybrid_review_user_prompt(
 ) -> str:
     """Build user prompt containing line-numbered code and serialized static findings."""
     numbered_code = format_code_with_line_numbers(code)
-    lang_label = language.capitalize() if language != "cpp" else "C++"
+    language_spec = SUPPORTED_LANGUAGES.get(language.lower())
+    lang_label = language_spec.display_name if language_spec else language
     header = f"Review the following {lang_label} code"
     if filename:
         header += f" (filename: {filename})"

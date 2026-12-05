@@ -11,6 +11,7 @@ import pytest
 import pytest_asyncio
 
 from app.api.dependencies import get_llm_client
+from app.core.languages import SUPPORTED_LANGUAGES
 from app.core.config import Settings, get_settings
 from app.main import create_app
 from app.services.llm_client import OpenAICodeReviewClient
@@ -49,6 +50,47 @@ def test_settings(tmp_path: object) -> Settings:
         auth_users_file_path=str(tmp_path) + "/test_users.json",
         auth_secret_key="test-secret-key-for-pytest",
     )
+
+
+@pytest.fixture
+def supported_language_review_cases() -> dict[str, tuple[str, int, str]]:
+    """Provide one line-anchored replacement sample for every supported language."""
+    cases = {
+        "python": ("def f():\n    return 1\n", 2, "    return 2"),
+        "javascript": (
+            "function f() {\n  return 1;\n}\n",
+            2,
+            "  return 2;",
+        ),
+        "typescript": (
+            "function f(): number {\n  return 1;\n}\n",
+            2,
+            "  return 2;",
+        ),
+        "java": (
+            "class F {\n  int f() { return 1; }\n}\n",
+            2,
+            "  int f() { return 2; }",
+        ),
+        "cpp": (
+            "int f() {\n  return 1;\n}\n",
+            2,
+            "  return 2;",
+        ),
+        "c": (
+            "int f(void) {\n  return 1;\n}\n",
+            2,
+            "  return 2;",
+        ),
+        "go": (
+            "package main\nfunc f() int {\n\treturn 1\n}\n",
+            3,
+            "\treturn 2",
+        ),
+        "rust": ("fn f() -> i32 {\n  1\n}\n", 2, "  2"),
+    }
+    assert set(cases) == set(SUPPORTED_LANGUAGES)
+    return cases
 
 
 @pytest.fixture

@@ -1,18 +1,19 @@
-"""Prompt builders for Phase 5 advanced Python code review."""
+"""Prompt builders for Phase 5 advanced multi-language code review."""
 
 import json
 
+from app.core.languages import SUPPORTED_LANGUAGES
 from app.prompts.python_review import format_code_with_line_numbers
 from app.schemas.static_analysis import StaticFinding
 
-ADVANCED_REVIEW_SYSTEM_PROMPT = """You are a principal Python engineer conducting a deep, honest code review.
-You receive Python source code (1-based line numbers) and deterministic static findings from Pylint, Bandit, and AST analyzers.
+ADVANCED_REVIEW_SYSTEM_PROMPT = """You are a principal software engineer conducting a deep, honest code review.
+You receive source code in the language named by the user (with 1-based line numbers) and deterministic static findings.
 
 Focus on:
 1. Performance Analysis: Identify inefficient patterns (nested loops, repeated expensive calls inside loops, O(n) list membership checks, string concatenation in loops). Explain likely time and space complexity ONLY when supported by visible code structure; state assumptions when input sizes or external types are unknown. Do not suggest unnecessary micro-optimizations.
 2. Code Duplication: Identify repeated logic blocks and suggest clean, reusable helper functions where appropriate.
 3. Edge Case Analysis: Check boundary conditions, None/null handling, empty/invalid inputs, division by zero, and off-by-one errors.
-4. Code Improvement & Before/After Explanation: Provide improved_code that preserves the original intended functionality. Explain every meaningful change in change_explanations, and explicitly note if any edge-case behavior changes (e.g., guarding invalid input).
+4. Code Improvement & Before/After Explanation: Provide a complete improved_code file in the submitted language that preserves the original intended functionality. If a complete file cannot be produced confidently, use an empty string and provide exact replacement snippets for safe line-level fixes. Explain every meaningful change in change_explanations, and explicitly note if any edge-case behavior changes (e.g., guarding invalid input).
 5. Static Finding Verification: Assess static findings without discarding them if you disagree (set is_relevant=false with disagreement_note).
 6. Do NOT assign numeric scores; scoring is computed deterministically by the backend.
 
@@ -55,7 +56,7 @@ Return ONLY a valid JSON object matching this exact schema:
       "confidence": "observed" | "estimated"
     }
   ],
-  "improved_code": "Full improved Python code preserving intended behavior.",
+  "improved_code": "Full improved code in the submitted language, or an empty string when a complete corrected file is unavailable.",
   "change_explanations": [
     {
       "change_summary": "Short title of the modification.",
@@ -75,7 +76,8 @@ def build_advanced_review_user_prompt(
 ) -> str:
     """Build user prompt with numbered code and serialized static findings."""
     numbered_code = format_code_with_line_numbers(code)
-    lang_label = language.capitalize() if language != "cpp" else "C++"
+    language_spec = SUPPORTED_LANGUAGES.get(language.lower())
+    lang_label = language_spec.display_name if language_spec else language
     header = f"Perform an advanced {lang_label} code review on the following snippet"
     if filename:
         header += f" (filename: {filename})"

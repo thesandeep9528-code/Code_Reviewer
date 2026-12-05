@@ -24,6 +24,7 @@ from app.schemas.static_analysis import StaticAnalysisRequest
 from app.services.advanced_ast_analyzer import AdvancedASTAnalyzer
 from app.services.advanced_llm_client import AdvancedLLMProtocol
 from app.services.finding_normalizer import FindingNormalizer
+from app.services.finding_enrichment import build_suggested_code
 from app.services.hybrid_review_service import HybridReviewService
 from app.services.scoring import compute_dimensional_scores
 from app.services.static_analysis_service import StaticAnalysisService
@@ -138,8 +139,16 @@ class AdvancedReviewService:
 
         scoring = compute_dimensional_scores(merged_findings)
         suggested_code = (
-            ai_output.improved_code if ai_output is not None else request.code
+            (ai_output.improved_code or request.code)
+            if ai_output is not None
+            else request.code
         )
+        if ai_output is not None and suggested_code.strip() == request.code.strip():
+            patch_preview = build_suggested_code(
+                request.code,
+                [finding.model_dump() for finding in merged_findings],
+            )
+            suggested_code = patch_preview or request.code
         unified_diff = self._build_unified_diff(
             original_code=request.code,
             suggested_code=suggested_code,

@@ -1,4 +1,4 @@
-"""Request and response schemas for Python code review."""
+"""Request and response schemas for multi-language code review."""
 
 from enum import Enum
 
@@ -29,15 +29,15 @@ class IssueCategory(str, Enum):
 
 
 class CodeReviewRequest(BaseModel):
-    """Input payload for submitting Python source code for review."""
+    """Input payload for submitting supported source code for review."""
 
     code: str = Field(
         ...,
-        description="Python source code to analyze.",
+        description="Source code to analyze.",
     )
     language: str = Field(
         default="python",
-        description="Programming language of the source code. Only 'python' is supported.",
+        description="Programming language of the source code.",
     )
     filename: str | None = Field(
         default=None,
@@ -128,16 +128,16 @@ class CodeReviewResponse(BaseModel):
         description="Overall code quality score from 0 to 100.",
     )
     issues: list[CodeIssue] = Field(default_factory=list)
-    improved_code: str = Field(..., min_length=1)
+    improved_code: str = Field(default="")
     original_code: str | None = Field(
         default=None,
         description="Original submitted source code for side-by-side comparison.",
     )
 
-    @field_validator("summary", "improved_code")
+    @field_validator("summary")
     @classmethod
     def validate_non_blank(cls, value: str) -> str:
-        """Ensure summary and improved_code are not whitespace-only."""
+        """Ensure the summary is not whitespace-only."""
         stripped = value.strip()
         if not stripped:
             raise ValueError("Field must not be blank.")

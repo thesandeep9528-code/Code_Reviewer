@@ -1,4 +1,4 @@
-"""OpenAI SDK integration for structured Python code review."""
+"""OpenAI SDK integration for structured multi-language code review."""
 
 import json
 import logging

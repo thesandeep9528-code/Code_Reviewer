@@ -1,4 +1,4 @@
-"""Core business logic for orchestrating Python code reviews."""
+"""Core business logic for orchestrating code reviews."""
 
 import logging
 
@@ -9,7 +9,10 @@ from app.prompts.python_review import (
     build_python_review_user_prompt,
 )
 from app.schemas.review import CodeReviewRequest, CodeReviewResponse
-from app.services.finding_enrichment import validate_and_extract_snippet
+from app.services.finding_enrichment import (
+    build_suggested_code,
+    validate_and_extract_snippet,
+)
 from app.services.llm_client import CodeReviewLLMClient
 
 logger = logging.getLogger(__name__)
@@ -29,7 +32,7 @@ class ReviewService:
     async def review_code(
         self, request: CodeReviewRequest
     ) -> CodeReviewResponse:
-        """Analyze submitted Python code without executing it and return structured feedback."""
+        """Analyze submitted code without executing it and return structured feedback."""
         code_length = len(request.code)
         if code_length > self._settings.max_code_length:
             logger.warning(
@@ -44,7 +47,8 @@ class ReviewService:
 
         line_count = len(request.code.splitlines())
         logger.info(
-            "Starting Python code review (lines=%d, chars=%d, filename=%s)",
+            "Starting %s code review (lines=%d, chars=%d, filename=%s)",
+            request.language,
             line_count,
             code_length,
             request.filename or "<none>",
@@ -73,8 +77,18 @@ class ReviewService:
             issue.end_line_number = end_line
             issue.original_code_snippet = snippet
 
+        if not result.improved_code.strip() or (
+            result.improved_code.strip() == request.code.strip()
+        ):
+            suggested_code = build_suggested_code(
+                request.code,
+                [issue.model_dump() for issue in result.issues],
+            )
+            result.improved_code = suggested_code or request.code
+
         logger.info(
-            "Completed Python code review (quality_score=%d, issues=%d)",
+            "Completed %s code review (quality_score=%d, issues=%d)",
+            request.language,
             result.quality_score,
             len(result.issues),
         )

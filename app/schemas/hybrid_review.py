@@ -81,12 +81,12 @@ class HybridAIOutput(BaseModel):
     summary: str = Field(..., min_length=1)
     static_assessments: list[AIStaticAssessment] = Field(default_factory=list)
     additional_findings: list[AIAdditionalFinding] = Field(default_factory=list)
-    improved_code: str = Field(..., min_length=1)
+    improved_code: str = Field(default="")
 
-    @field_validator("summary", "improved_code")
+    @field_validator("summary")
     @classmethod
     def validate_non_blank(cls, value: str) -> str:
-        """Ensure required text fields are not whitespace-only."""
+        """Ensure the summary is not whitespace-only."""
         stripped = value.strip()
         if not stripped:
             raise ValueError("Field must not be blank.")

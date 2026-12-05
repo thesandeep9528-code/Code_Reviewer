@@ -1,10 +1,15 @@
 """Tests for multi-language code review and static pattern analysis."""
 
+import json
 from unittest.mock import MagicMock
 
 import httpx
 
-from app.core.languages import detect_language_from_path, normalize_language
+from app.core.languages import (
+    SUPPORTED_LANGUAGES,
+    detect_language_from_path,
+    normalize_language,
+)
 from app.services.multilang_static_analyzer import MultiLangPatternAnalyzer
 from tests.conftest import make_chat_completion, valid_review_payload
 
@@ -75,3 +80,46 @@ async def test_static_and_ai_review_support_non_python_languages(
     assert ai_resp.status_code == 200
     hist_resp = await api_client.get("/api/v1/history")
     assert hist_resp.json()[0]["language"] == "javascript"
+
+
+async def test_ai_review_builds_line_fixes_for_every_supported_language(
+    api_client: httpx.AsyncClient,
+    mock_openai_sdk: MagicMock,
+    supported_language_review_cases: dict[str, tuple[str, int, str]],
+) -> None:
+    """AI-only review builds full corrected files from exact suggestions across languages."""
+    for language, (code, line, replacement) in supported_language_review_cases.items():
+        original_line = code.splitlines()[line - 1]
+        expected_code = code.replace(original_line, replacement, 1)
+        ai_payload = json.loads(
+            valid_review_payload(
+                issues=[
+                    {
+                        "severity": "Medium",
+                        "category": "Code Quality",
+                        "line_number": line,
+                        "end_line_number": line,
+                        "explanation": "The example value needs correction.",
+                        "suggested_fix": "Replace the referenced return expression.",
+                        "suggested_replacement_code": replacement,
+                    }
+                ],
+            )
+        )
+        ai_payload.pop("improved_code")
+        mock_openai_sdk.chat.completions.create.return_value = make_chat_completion(
+            json.dumps(ai_payload)
+        )
+
+        response = await api_client.post(
+            "/api/v1/review",
+            json={"code": code, "language": language, "filename": f"sample.{language}"},
+        )
+
+        assert response.status_code == 200
+        body = response.json()
+        assert body["original_code"] == code
+        assert body["improved_code"] == expected_code
+        assert body["issues"][0]["original_code_snippet"] == original_line
+        call = mock_openai_sdk.chat.completions.create.call_args.kwargs
+        assert SUPPORTED_LANGUAGES[language].display_name in call["messages"][1]["content"]

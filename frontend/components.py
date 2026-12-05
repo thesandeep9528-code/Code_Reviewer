@@ -7,11 +7,12 @@ from typing import Any
 
 from pygments import highlight
 from pygments.formatters import HtmlFormatter
-from pygments.lexers import PythonLexer, get_lexer_by_name
+from pygments.lexers import TextLexer, get_lexer_by_name
 from pygments.util import ClassNotFound
 import streamlit as st
 import streamlit.components.v1 as components
 
+from app.core.languages import SUPPORTED_LANGUAGES, normalize_language
 from app.services.finding_enrichment import (
     build_suggested_code,
     normalize_multiline_code,
@@ -22,14 +23,14 @@ _PYGMENTS_FORMATTER = HtmlFormatter(
     noclasses=True,
     style="github-dark",
 )
-_PYTHON_LEXER = PythonLexer()
 
 
 def _get_lexer(language: str = "python") -> object:
     try:
-        return get_lexer_by_name(language.lower(), stripall=False)
-    except ClassNotFound:
-        return _PYTHON_LEXER
+        language_spec = SUPPORTED_LANGUAGES[normalize_language(language)]
+        return get_lexer_by_name(language_spec.pygments_lexer, stripall=False)
+    except (ClassNotFound, ValueError):
+        return TextLexer()
 
 
 def inject_global_styles() -> None:
@@ -606,7 +607,9 @@ def render_side_by_side_comparison(
                 if cur not in line_severity or sev in {"Critical", "High"}:
                     line_severity[cur] = sev
 
-    matcher = difflib.SequenceMatcher(None, orig_lines, impr_lines)
+    matcher = difflib.SequenceMatcher(
+        None, orig_lines, impr_lines, autojunk=False
+    )
     aligned_rows: list[tuple[int | None, str, str, int | None, str, str]] = []
     additions = 0
     deletions = 0

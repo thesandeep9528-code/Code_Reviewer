@@ -13,6 +13,7 @@ if PROJECT_ROOT_PATH in sys.path:
     sys.path.remove(PROJECT_ROOT_PATH)
 sys.path.insert(0, PROJECT_ROOT_PATH)
 
+from app.core.languages import SUPPORTED_LANGUAGES, detect_language_from_path
 from frontend.api_client import request_local_api
 from frontend.backend_config import load_backend_settings_from_secrets
 from demo_account import (
@@ -102,40 +103,12 @@ def _navigate(page: str) -> None:
 
 
 LANGUAGE_LABELS = {
-    "Python": "python",
-    "JavaScript": "javascript",
-    "TypeScript": "typescript",
-    "Java": "java",
-    "C++": "cpp",
-    "C": "c",
-    "Go": "go",
-    "Rust": "rust",
+    spec.display_name: spec.key for spec in SUPPORTED_LANGUAGES.values()
 }
 
 
-def _infer_language_from_filename(filename: str) -> str:
-    lower = filename.lower()
-    for ext, lang in (
-        (".py", "python"),
-        (".tsx", "typescript"),
-        (".ts", "typescript"),
-        (".jsx", "javascript"),
-        (".mjs", "javascript"),
-        (".cjs", "javascript"),
-        (".js", "javascript"),
-        (".java", "java"),
-        (".cpp", "cpp"),
-        (".cc", "cpp"),
-        (".cxx", "cpp"),
-        (".hpp", "cpp"),
-        (".h", "cpp"),
-        (".c", "c"),
-        (".go", "go"),
-        (".rs", "rust"),
-    ):
-        if lower.endswith(ext):
-            return lang
-    return "python"
+def _infer_language_from_filename(filename: str) -> str | None:
+    return detect_language_from_path(filename)
 
 
 def _render_full_review_report(
@@ -205,7 +178,7 @@ def _render_github_report_view(
 
     file_results = gh_result.get("file_results", [])
     if not file_results:
-        st.info("No analyzed Python file results available in this report.")
+        st.info("No analyzed supported-language file results available in this report.")
         return
 
     st.write("")
@@ -226,6 +199,9 @@ def _render_github_report_view(
 
     selected_fr = file_results[chosen_idx]
     file_lang = _infer_language_from_filename(selected_fr["file_path"])
+    if file_lang is None or file_lang not in SUPPORTED_LANGUAGES:
+        st.error("This file uses a language that is not supported for comparison.")
+        return
     review_data = selected_fr["review"]
     jump_key = f"{prefix}_jump_{chosen_idx}"
     summary, findings, original_code, improved_code = normalize_report_fields(

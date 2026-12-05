@@ -13,12 +13,12 @@ from app.schemas.hybrid_review import (
 
 
 class AdvancedReviewRequest(BaseModel):
-    """Input payload for advanced Python code review."""
+    """Input payload for advanced code review."""
 
-    code: str = Field(..., description="Python source code to review.")
+    code: str = Field(..., description="Source code to review.")
     language: str = Field(
         default="python",
-        description="Programming language. Only 'python' is supported.",
+        description="Programming language of the source code.",
     )
     filename: str | None = Field(
         default=None,
@@ -76,13 +76,13 @@ class AdvancedAIOutput(BaseModel):
     static_assessments: list[AIStaticAssessment] = Field(default_factory=list)
     additional_findings: list[AIAdditionalFinding] = Field(default_factory=list)
     complexity_insights: list[ComplexityInsight] = Field(default_factory=list)
-    improved_code: str = Field(..., min_length=1)
+    improved_code: str = Field(default="")
     change_explanations: list[ChangeExplanation] = Field(default_factory=list)
 
-    @field_validator("summary", "improved_code")
+    @field_validator("summary")
     @classmethod
     def validate_non_blank(cls, value: str) -> str:
-        """Ensure required text fields are not whitespace-only."""
+        """Ensure the summary is not whitespace-only."""
         if not value.strip():
             raise ValueError("Field must not be blank.")
         return value

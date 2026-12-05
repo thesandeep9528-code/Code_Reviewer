@@ -16,15 +16,15 @@ router = APIRouter(prefix="/api/v1", tags=["static-analysis"])
     "/static-review",
     response_model=StaticAnalysisResponse,
     status_code=status.HTTP_200_OK,
-    summary="Run deterministic static analysis on Python code",
+    summary="Run deterministic static analysis on source code",
     description=(
-        "Analyzes Python source code using AST, Pylint, and Bandit without "
-        "executing submitted code. Findings are normalized and distinct from AI reviews."
+        "Analyzes supported source code without executing it. Python uses AST, "
+        "Pylint, and Bandit; other registered languages use deterministic pattern checks."
     ),
 )
 async def static_review_code(
     payload: StaticAnalysisRequest,
     service: StaticAnalysisService = Depends(get_static_analysis_service),
 ) -> StaticAnalysisResponse:
-    """Run Pylint, Bandit, and AST analysis and return normalized findings."""
+    """Run the analyzers for the submitted language and return normalized findings."""
     return await service.analyze_code(payload)

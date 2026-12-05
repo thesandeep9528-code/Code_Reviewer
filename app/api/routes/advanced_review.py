@@ -17,7 +17,7 @@ router = APIRouter(prefix="/api/v1", tags=["advanced-review"])
     "/advanced-review",
     response_model=AdvancedReviewResponse,
     status_code=status.HTTP_200_OK,
-    summary="Run advanced Python code review",
+    summary="Run advanced code review",
     description=(
         "Performs deep static + AI analysis covering performance, code duplication, "
         "edge cases, before/after comparison, and multi-dimensional quality scoring "

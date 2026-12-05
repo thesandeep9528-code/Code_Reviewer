@@ -8,6 +8,7 @@ import httpx
 import pytest_asyncio
 
 from app.api.dependencies import get_advanced_llm_client
+from app.core.languages import SUPPORTED_LANGUAGES
 from app.core.config import Settings, get_settings
 from app.main import create_app
 from app.services.advanced_ast_analyzer import AdvancedASTAnalyzer
@@ -206,3 +207,48 @@ async def test_advanced_review_degrades_gracefully_on_bad_ai(
     assert len(body["confirmed_issues"]) >= 1
     assert body["before_after"]["suggested_code"] == code
     assert body["before_after"]["unified_diff"] == ""
+
+
+async def test_advanced_review_builds_line_fixes_for_every_supported_language(
+    advanced_api_client: httpx.AsyncClient,
+    mock_openai_sdk: MagicMock,
+    supported_language_review_cases: dict[str, tuple[str, int, str]],
+) -> None:
+    """Advanced review creates full-file comparisons across the supported languages."""
+    for language, (code, line, replacement) in supported_language_review_cases.items():
+        original_line = code.splitlines()[line - 1]
+        expected_code = code.replace(original_line, replacement, 1)
+        mock_openai_sdk.chat.completions.create.return_value = make_chat_completion(
+            json.dumps(
+                {
+                    "summary": "A line-level correction is available.",
+                    "static_assessments": [],
+                    "additional_findings": [
+                        {
+                            "severity": "Medium",
+                            "category": "Code Quality",
+                            "line_number": line,
+                            "end_line_number": line,
+                            "explanation": "The example value needs correction.",
+                            "suggested_fix": "Replace the referenced expression.",
+                            "suggested_replacement_code": replacement,
+                        }
+                    ],
+                    "complexity_insights": [],
+                    "change_explanations": [],
+                }
+            )
+        )
+
+        response = await advanced_api_client.post(
+            "/api/v1/advanced-review",
+            json={"code": code, "language": language, "filename": f"sample.{language}"},
+        )
+
+        assert response.status_code == 200
+        body = response.json()
+        assert body["before_after"]["original_code"] == code
+        assert body["before_after"]["suggested_code"] == expected_code
+        assert body["before_after"]["unified_diff"]
+        call = mock_openai_sdk.chat.completions.create.call_args.kwargs
+        assert SUPPORTED_LANGUAGES[language].display_name in call["messages"][1]["content"]

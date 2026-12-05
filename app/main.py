@@ -27,7 +27,7 @@ def create_app() -> FastAPI:
 
     application = FastAPI(
         title=settings.app_name,
-        description="Phase 1 AI-powered Python code review backend.",
+        description="AI-powered multi-language code review backend.",
         version="0.1.0",
     )
 

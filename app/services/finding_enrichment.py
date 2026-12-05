@@ -24,7 +24,11 @@ def validate_and_extract_snippet(
     Returns (validated_line, validated_end_line, original_snippet).
     Out-of-bounds line numbers are cleared to None rather than invented.
     """
-    if line_number is None or line_number < 1:
+    if (
+        not isinstance(line_number, int)
+        or isinstance(line_number, bool)
+        or line_number < 1
+    ):
         return None, None, None
 
     lines = code.splitlines()
@@ -32,10 +36,16 @@ def validate_and_extract_snippet(
     if line_number > total_lines:
         return None, None, None
 
-    if end_line_number is None or end_line_number < line_number:
-        resolved_end = line_number
-    else:
-        resolved_end = min(end_line_number, total_lines)
+    if end_line_number is not None:
+        if (
+            not isinstance(end_line_number, int)
+            or isinstance(end_line_number, bool)
+            or end_line_number < line_number
+            or end_line_number > total_lines
+        ):
+            return None, None, None
+
+    resolved_end = end_line_number or line_number
 
     snippet = "\n".join(lines[line_number - 1 : resolved_end])
     return line_number, resolved_end, snippet
@@ -51,39 +61,42 @@ def build_suggested_code(
 
     for finding in findings:
         replacement = finding.get("suggested_replacement_code")
-        if not isinstance(replacement, str) or not replacement.strip():
+        if not isinstance(replacement, str):
             continue
 
         replacement_lines = normalize_multiline_code(replacement).splitlines()
-        if not replacement_lines:
-            continue
-
         start = finding.get("line_number")
         end = finding.get("end_line_number")
-        has_valid_range = (
-            isinstance(start, int)
-            and not isinstance(start, bool)
-            and start >= 1
-            and isinstance(end, int)
-            and not isinstance(end, bool)
-            and end >= start
-            and end <= len(original_lines)
-        )
-        if end is None and isinstance(start, int) and not isinstance(start, bool):
-            end = start
-            has_valid_range = 1 <= start <= len(original_lines)
-
         original_snippet = finding.get("original_code_snippet")
         snippet_lines = (
             normalize_multiline_code(original_snippet).splitlines()
             if isinstance(original_snippet, str) and original_snippet.strip()
             else []
         )
+        valid_start = (
+            isinstance(start, int)
+            and not isinstance(start, bool)
+            and 1 <= start <= len(original_lines)
+        )
+        valid_range = (
+            valid_start
+            and isinstance(end, int)
+            and not isinstance(end, bool)
+            and start <= end <= len(original_lines)
+        )
 
-        if has_valid_range:
+        if valid_range:
             source_lines = original_lines[start - 1 : end]
             if snippet_lines and source_lines != snippet_lines:
                 continue
+        elif valid_start and end is None:
+            inferred_end = start + len(snippet_lines) - 1 if snippet_lines else start
+            if inferred_end > len(original_lines):
+                continue
+            source_lines = original_lines[start - 1 : inferred_end]
+            if snippet_lines and source_lines != snippet_lines:
+                continue
+            end = inferred_end
         else:
             if not snippet_lines:
                 continue
@@ -99,6 +112,8 @@ def build_suggested_code(
             source_lines = snippet_lines
 
         if source_lines == replacement_lines:
+            continue
+        if not isinstance(start, int) or not isinstance(end, int):
             continue
         patches.append((start, end, replacement_lines))
 
@@ -131,4 +146,6 @@ def build_suggested_code(
     preview = newline.join(preview_lines)
     if normalized_code.endswith(("\n", "\r")) and preview_lines:
         preview += newline
-    return preview if preview.strip() != normalized_code.strip() else None
+    if not preview.strip() or preview == normalized_code:
+        return None
+    return preview

@@ -9,6 +9,7 @@ import openai
 import pytest_asyncio
 
 from app.api.dependencies import get_hybrid_llm_client
+from app.core.languages import SUPPORTED_LANGUAGES
 from app.core.config import Settings, get_settings
 from app.main import create_app
 from app.services.hybrid_llm_client import OpenAIHybridReviewClient
@@ -171,6 +172,55 @@ async def test_hybrid_cpp_line_fix_builds_full_corrected_code(
     call = mock_openai_sdk.chat.completions.create.call_args.kwargs
     assert "same language" in call["messages"][0]["content"]
     assert "Review the following C++ code" in call["messages"][1]["content"]
+
+
+async def test_hybrid_builds_line_fixes_for_every_supported_language(
+    hybrid_api_client: httpx.AsyncClient,
+    mock_openai_sdk: MagicMock,
+    supported_language_review_cases: dict[str, tuple[str, int, str]],
+) -> None:
+    """Hybrid review returns a full corrected file for each registered language."""
+    for language, (code, line, replacement) in supported_language_review_cases.items():
+        original_line = code.splitlines()[line - 1]
+        expected_code = code.replace(original_line, replacement, 1)
+        ai_payload = json.loads(
+            _hybrid_ai_payload(
+                summary="A line-level correction is available.",
+                additional_findings=[
+                    {
+                        "severity": "Medium",
+                        "category": "Code Quality",
+                        "line_number": line,
+                        "end_line_number": line,
+                        "explanation": "The example value needs correction.",
+                        "suggested_fix": "Replace the referenced return expression.",
+                        "suggested_replacement_code": replacement,
+                    }
+                ],
+            )
+        )
+        ai_payload.pop("improved_code")
+        mock_openai_sdk.chat.completions.create.return_value = make_chat_completion(
+            json.dumps(ai_payload)
+        )
+
+        response = await hybrid_api_client.post(
+            "/api/v1/hybrid-review",
+            json={"code": code, "language": language, "filename": f"sample.{language}"},
+        )
+
+        assert response.status_code == 200
+        body = response.json()
+        assert body["original_code"] == code
+        assert body["improved_code"] == expected_code
+        applied_finding = next(
+            finding
+            for finding in body["findings"]
+            if finding["suggested_replacement_code"] == replacement
+        )
+        assert applied_finding["original_code_snippet"] == original_line
+        call = mock_openai_sdk.chat.completions.create.call_args.kwargs
+        assert SUPPORTED_LANGUAGES[language].display_name in call["messages"][1]["content"]
 
 
 async def test_hybrid_ai_only_findings(
@@ -336,7 +386,7 @@ async def test_hybrid_malformed_or_failed_ai_degrades_gracefully(
 
     for bad_behavior in (
         make_chat_completion("Not JSON"),
-        make_chat_completion(json.dumps({"summary": "Missing fields"})),
+        make_chat_completion(json.dumps({})),
         openai.APITimeoutError(request=make_httpx2_request()),
     ):
         if isinstance(bad_behavior, Exception):

@@ -40,6 +40,43 @@ def test_validate_and_extract_snippet_bounds() -> None:
     )
     assert (bad_line, bad_end, bad_snip) == (None, None, None)
 
+    bad_range = validate_and_extract_snippet(
+        code=code, line_number=2, end_line_number=99
+    )
+    assert bad_range == (None, None, None)
+
+
+def test_suggested_code_supports_deletions_and_infers_multiline_anchor() -> None:
+    """Patch reconstruction supports line deletion and exact multi-line snippets."""
+    from app.services.finding_enrichment import build_suggested_code
+
+    source = "unused = True\nkeep = 1\n"
+    deleted = build_suggested_code(
+        source,
+        [
+            {
+                "line_number": 1,
+                "end_line_number": 1,
+                "original_code_snippet": "unused = True",
+                "suggested_replacement_code": "",
+            }
+        ],
+    )
+    assert deleted == "keep = 1\n"
+
+    multiline_source = "start\nold_a\nold_b\nend\n"
+    replaced = build_suggested_code(
+        multiline_source,
+        [
+            {
+                "line_number": 2,
+                "original_code_snippet": "old_a\nold_b",
+                "suggested_replacement_code": "new_a\nnew_b",
+            }
+        ],
+    )
+    assert replaced == "start\nnew_a\nnew_b\nend\n"
+
 
 def test_before_after_multiline_and_all_languages_highlighting(
     monkeypatch: object,
@@ -47,10 +84,12 @@ def test_before_after_multiline_and_all_languages_highlighting(
     """Before/After component preserves newlines, tabs, quotes, and highlights all 8 languages."""
     from app.core.languages import SUPPORTED_LANGUAGES
     from frontend.components import (
+        _get_lexer,
         _highlight_code_line,
         _normalize_multiline_code,
         render_side_by_side_comparison,
     )
+    from pygments.lexers import TextLexer
 
     assert _normalize_multiline_code("a = 1\\nb = 2") == "a = 1\nb = 2"
     assert _normalize_multiline_code("print('hi\\n')\nx = 1") == "print('hi\\n')\nx = 1"
@@ -101,7 +140,11 @@ def test_before_after_multiline_and_all_languages_highlighting(
     for lang, (orig, impr) in samples.items():
         first_line = orig.splitlines()[0]
         assert "span" in _highlight_code_line(first_line, lang)
+        assert not isinstance(_get_lexer(lang), TextLexer)
 
+    assert isinstance(_get_lexer("unregistered-language"), TextLexer)
+
+    for lang, (orig, impr) in samples.items():
         captured.clear()
         render_side_by_side_comparison(
             original_code=orig,
@@ -179,6 +222,45 @@ def test_line_level_replacements_render_as_red_green_patch_preview(
         'class="diff-line '
     )
     assert captions and "line-level suggestions" in captions[0]
+
+
+def test_line_level_patch_previews_render_for_all_supported_languages(
+    monkeypatch: object,
+    supported_language_review_cases: dict[str, tuple[str, int, str]],
+) -> None:
+    """The Streamlit renderer applies backend line suggestions for each language."""
+    from frontend.components import render_side_by_side_comparison
+
+    captured: list[str] = []
+    monkeypatch.setattr(  # type: ignore[attr-defined]
+        "frontend.components.components.html",
+        lambda body, **kwargs: captured.append(body),
+    )
+    monkeypatch.setattr(  # type: ignore[attr-defined]
+        "frontend.components.st.caption", lambda text: None
+    )
+
+    for language, (original, line, replacement) in supported_language_review_cases.items():
+        render_side_by_side_comparison(
+            original_code=original,
+            improved_code=original,
+            findings=[
+                {
+                    "line_number": line,
+                    "end_line_number": line,
+                    "suggested_replacement_code": replacement,
+                }
+            ],
+            language=language,
+        )
+
+        assert len(captured) == 1
+        assert "Suggested Patch Preview" in captured[0]
+        assert 'class="diff-marker">-</span>' in captured[0]
+        assert 'class="diff-marker">+</span>' in captured[0]
+        assert "rgba(248, 81, 73, 0.28)" in captured[0]
+        assert "rgba(46, 160, 67, 0.28)" in captured[0]
+        captured.clear()
 
 
 def test_cpp_suggestion_without_full_file_renders_from_exact_snippet(
