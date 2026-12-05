@@ -281,6 +281,58 @@ def _normalize_multiline_code(code: str) -> str:
     return code
 
 
+def _build_line_replacement_preview(
+    original_code: str, findings: list[dict[str, Any]]
+) -> str | None:
+    """Apply non-overlapping, line-anchored suggestions to build a diff preview."""
+    original_lines = original_code.splitlines()
+    patches: list[tuple[int, int, list[str]]] = []
+
+    for finding in findings:
+        replacement = finding.get("suggested_replacement_code")
+        if not isinstance(replacement, str) or not replacement.strip():
+            continue
+
+        start = finding.get("line_number")
+        end = finding.get("end_line_number") or start
+        if (
+            not isinstance(start, int)
+            or isinstance(start, bool)
+            or not isinstance(end, int)
+            or isinstance(end, bool)
+            or start < 1
+            or end < start
+            or end > len(original_lines)
+        ):
+            return None
+
+        replacement_lines = _normalize_multiline_code(replacement).splitlines()
+        patches.append((start, end, replacement_lines))
+
+    if not patches:
+        return None
+
+    patches.sort(key=lambda patch: patch[0])
+    if any(
+        current[0] <= previous[1]
+        for previous, current in zip(patches, patches[1:])
+    ):
+        return None
+
+    preview_lines: list[str] = []
+    next_line = 1
+    for start, end, replacement_lines in patches:
+        preview_lines.extend(original_lines[next_line - 1 : start - 1])
+        preview_lines.extend(replacement_lines)
+        next_line = end + 1
+    preview_lines.extend(original_lines[next_line - 1 :])
+
+    preview = "\n".join(preview_lines)
+    if original_code.endswith(("\n", "\r")) and preview_lines:
+        preview += "\n"
+    return preview if preview.strip() != original_code.strip() else None
+
+
 def _highlight_code_line(line: str, language: str = "python") -> str:
     """Syntax-highlight a single source line safely for HTML embedding."""
     if not line:
@@ -507,27 +559,40 @@ def render_side_by_side_comparison(
     has_full_fix = bool(
         improved_code.strip() and improved_code.strip() != original_code.strip()
     )
+    is_patch_preview = False
     if not has_full_fix:
+        patch_preview = _build_line_replacement_preview(original_code, findings)
+        if patch_preview is None:
+            st.caption(
+                "Complete corrected file is not available (no full-file changes returned). "
+                "Showing original code and any line-level replacement snippets below."
+            )
+            st.code(original_code, language=language, line_numbers=True, wrap_lines=False)
+            snippets = [
+                f for f in findings if f.get("suggested_replacement_code")
+            ]
+            if snippets:
+                for idx, item in enumerate(snippets, start=1):
+                    ln = item.get("line_number")
+                    lbl = f"Line {ln}" if ln is not None else f"Snippet #{idx}"
+                    st.markdown(f"**{lbl} — Suggested Replacement:**")
+                    st.code(
+                        _normalize_multiline_code(
+                            str(item["suggested_replacement_code"])
+                        ),
+                        language=language,
+                        line_numbers=True,
+                        wrap_lines=False,
+                    )
+            return
+
+        improved_code = patch_preview
+        has_full_fix = True
+        is_patch_preview = True
         st.caption(
-            "Complete corrected file is not available (no full-file changes returned). "
-            "Showing original code and any line-level replacement snippets below."
+            "A complete corrected file was not returned. This red/green comparison "
+            "applies only the available line-level suggestions; review before using it."
         )
-        st.code(original_code, language=language, line_numbers=True, wrap_lines=False)
-        snippets = [
-            f for f in findings if f.get("suggested_replacement_code")
-        ]
-        if snippets:
-            for idx, item in enumerate(snippets, start=1):
-                ln = item.get("line_number")
-                lbl = f"Line {ln}" if ln is not None else f"Snippet #{idx}"
-                st.markdown(f"**{lbl} — Suggested Replacement:**")
-                st.code(
-                    _normalize_multiline_code(str(item["suggested_replacement_code"])),
-                    language=language,
-                    line_numbers=True,
-                    wrap_lines=False,
-                )
-        return
 
     orig_lines = original_code.splitlines()
     impr_lines = improved_code.splitlines()
@@ -636,11 +701,14 @@ def render_side_by_side_comparison(
     copy_btn_html = ""
     copy_payload_script = ""
     if has_full_fix:
+        copy_button_label = (
+            "Copy Patch Preview" if is_patch_preview else "Copy Full Corrected Code"
+        )
         safe_json_payload = json.dumps(improved_code).replace("</", "<\\/")
         copy_btn_html = (
             '<button id="copy-full-btn" type="button" '
             'style="background:#238636;color:#ffffff;border:1px solid #2ea043;border-radius:6px;padding:5px 14px;font-size:12px;cursor:pointer;font-weight:600;">'
-            "Copy Full Corrected Code</button>"
+            f"{copy_button_label}</button>"
         )
         copy_payload_script = (
             f'<script type="application/json" id="cr-copy-payload">{safe_json_payload}</script>'
@@ -651,7 +719,7 @@ def render_side_by_side_comparison(
             "    var raw = JSON.parse(document.getElementById('cr-copy-payload').textContent);"
             "    navigator.clipboard.writeText(raw).then(function() {"
             "      btn.innerText = 'Copied!';"
-            "      setTimeout(function() { btn.innerText = 'Copy Full Corrected Code'; }, 1500);"
+            f"      setTimeout(function() {{ btn.innerText = '{copy_button_label}'; }}, 1500);"
             "    });"
             "  });"
             "}"
@@ -702,7 +770,11 @@ def render_side_by_side_comparison(
                 <span style="color:#ff7b72;margin-right:6px;">●</span>Original Code
               </th>
               <th colspan="3" style="text-align:left;padding:8px 14px;font-weight:600;">
-                <span style="color:#7ee787;margin-right:6px;">●</span>Suggested Fixed Code <span style="font-weight:400;color:#6e7681;">(Preview — Not Auto-Applied)</span>
+                <span style="color:#7ee787;margin-right:6px;">●</span>
+                {"Suggested Patch Preview" if is_patch_preview else "Suggested Fixed Code"}
+                <span style="font-weight:400;color:#6e7681;">
+                  {"(Line-Level Suggestions — Not a Complete Fix)" if is_patch_preview else "(Preview — Not Auto-Applied)"}
+                </span>
               </th>
             </tr>
           </thead>
