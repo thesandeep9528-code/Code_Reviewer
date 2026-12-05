@@ -20,7 +20,10 @@ from app.schemas.hybrid_review import (
 from app.schemas.review import IssueSeverity
 from app.schemas.static_analysis import StaticAnalysisRequest, StaticFinding
 from app.services.advanced_ast_analyzer import AdvancedASTAnalyzer
-from app.services.finding_enrichment import validate_and_extract_snippet
+from app.services.finding_enrichment import (
+    build_suggested_code,
+    validate_and_extract_snippet,
+)
 from app.services.finding_normalizer import FindingNormalizer
 from app.services.hybrid_llm_client import HybridLLMProtocol
 from app.services.scoring import compute_quality_score
@@ -147,6 +150,13 @@ class HybridReviewService:
         improved_code = (
             ai_output.improved_code if ai_output is not None else request.code
         )
+        if ai_output is not None and improved_code.strip() == request.code.strip():
+            suggested_code = build_suggested_code(
+                request.code,
+                [finding.model_dump() for finding in merged_findings],
+            )
+            if suggested_code is not None:
+                improved_code = suggested_code
 
         return HybridReviewResponse(
             summary=summary,
@@ -211,6 +221,7 @@ class HybridReviewService:
                         severity=sf.severity,
                         file_name=filename,
                         line_number=sf.line_number,
+                        end_line_number=matched.end_line_number,
                         error_code=sf.error_code,
                         explanation=f"{sf.description} {matched.explanation}".strip(),
                         why_is_it_wrong=matched.why_is_it_wrong,

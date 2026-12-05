@@ -14,9 +14,9 @@ router = APIRouter(prefix="/api/v1", tags=["hybrid-review"])
     "/hybrid-review",
     response_model=HybridReviewResponse,
     status_code=status.HTTP_200_OK,
-    summary="Run consolidated static + AI Python code review",
+    summary="Run consolidated static + AI code review",
     description=(
-        "Runs Pylint, Bandit, and AST static analysis, enriches findings with "
+        "Runs language-specific static analysis, enriches findings with "
         "AI verification and logical/edge-case analysis, deduplicates overlaps, "
         "preserves finding provenance, and computes a deterministic quality score."
     ),

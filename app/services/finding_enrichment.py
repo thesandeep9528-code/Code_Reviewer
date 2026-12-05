@@ -1,5 +1,17 @@
 """Shared helper for validating line numbers and extracting exact source snippets."""
 
+from collections.abc import Mapping, Sequence
+from typing import Any
+
+
+def normalize_multiline_code(code: str) -> str:
+    """Decode escaped newlines when code arrived as a single-line serialized value."""
+    if not code:
+        return ""
+    if "\n" not in code and "\\n" in code:
+        return code.replace("\\r\\n", "\n").replace("\\n", "\n").replace("\\t", "\t")
+    return code
+
 
 def validate_and_extract_snippet(
     *,
@@ -27,3 +39,96 @@ def validate_and_extract_snippet(
 
     snippet = "\n".join(lines[line_number - 1 : resolved_end])
     return line_number, resolved_end, snippet
+
+
+def build_suggested_code(
+    code: str, findings: Sequence[Mapping[str, Any]]
+) -> str | None:
+    """Apply only non-overlapping suggestions anchored to validated source lines."""
+    normalized_code = normalize_multiline_code(code)
+    original_lines = normalized_code.splitlines()
+    patches: list[tuple[int, int, list[str]]] = []
+
+    for finding in findings:
+        replacement = finding.get("suggested_replacement_code")
+        if not isinstance(replacement, str) or not replacement.strip():
+            continue
+
+        replacement_lines = normalize_multiline_code(replacement).splitlines()
+        if not replacement_lines:
+            continue
+
+        start = finding.get("line_number")
+        end = finding.get("end_line_number")
+        has_valid_range = (
+            isinstance(start, int)
+            and not isinstance(start, bool)
+            and start >= 1
+            and isinstance(end, int)
+            and not isinstance(end, bool)
+            and end >= start
+            and end <= len(original_lines)
+        )
+        if end is None and isinstance(start, int) and not isinstance(start, bool):
+            end = start
+            has_valid_range = 1 <= start <= len(original_lines)
+
+        original_snippet = finding.get("original_code_snippet")
+        snippet_lines = (
+            normalize_multiline_code(original_snippet).splitlines()
+            if isinstance(original_snippet, str) and original_snippet.strip()
+            else []
+        )
+
+        if has_valid_range:
+            source_lines = original_lines[start - 1 : end]
+            if snippet_lines and source_lines != snippet_lines:
+                continue
+        else:
+            if not snippet_lines:
+                continue
+            matches = [
+                index
+                for index in range(len(original_lines) - len(snippet_lines) + 1)
+                if original_lines[index : index + len(snippet_lines)] == snippet_lines
+            ]
+            if len(matches) != 1:
+                continue
+            start = matches[0] + 1
+            end = start + len(snippet_lines) - 1
+            source_lines = snippet_lines
+
+        if source_lines == replacement_lines:
+            continue
+        patches.append((start, end, replacement_lines))
+
+    if not patches:
+        return None
+
+    patches.sort(key=lambda patch: patch[0])
+    unique_patches: list[tuple[int, int, list[str]]] = []
+    for patch in patches:
+        if unique_patches and patch[:2] == unique_patches[-1][:2]:
+            if patch[2] != unique_patches[-1][2]:
+                return None
+            continue
+        unique_patches.append(patch)
+    if any(
+        current[0] <= previous[1]
+        for previous, current in zip(unique_patches, unique_patches[1:])
+    ):
+        return None
+
+    preview_lines: list[str] = []
+    next_line = 1
+    for start, end, replacement_lines in unique_patches:
+        preview_lines.extend(original_lines[next_line - 1 : start - 1])
+        preview_lines.extend(replacement_lines)
+        next_line = end + 1
+    preview_lines.extend(original_lines[next_line - 1 :])
+
+    newline = "\r\n" if "\r\n" in normalized_code else "\n"
+    preview = newline.join(preview_lines)
+    if normalized_code.endswith(("\n", "\r")) and preview_lines:
+        preview += newline
+    return preview if preview.strip() != normalized_code.strip() else None

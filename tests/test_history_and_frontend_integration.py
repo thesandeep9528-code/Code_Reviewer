@@ -181,6 +181,67 @@ def test_line_level_replacements_render_as_red_green_patch_preview(
     assert captions and "line-level suggestions" in captions[0]
 
 
+def test_cpp_suggestion_without_full_file_renders_from_exact_snippet(
+    monkeypatch: object,
+) -> None:
+    """C++ source snippets anchor the actual replacement when improved_code is unchanged."""
+    from frontend.components import (
+        normalize_report_fields,
+        render_side_by_side_comparison,
+    )
+
+    original = (
+        "#include <cstring>\n"
+        "void f(char* s) { char b[8]; strcpy(b, s); }\n"
+    )
+    source_line = "void f(char* s) { char b[8]; strcpy(b, s); }"
+    replacement = (
+        "void f(char* s) { char b[8]; "
+        "std::strncpy(b, s, sizeof(b) - 1); "
+        "b[sizeof(b) - 1] = '\\0'; }"
+    )
+    report = {
+        "summary": "The fixed-size destination needs a bounded copy.",
+        "original_code": original,
+        "improved_code": original,
+        "findings": [
+            {
+                "line_number": None,
+                "end_line_number": None,
+                "original_code_snippet": source_line,
+                "suggested_replacement_code": replacement,
+            }
+        ],
+    }
+    captured: list[str] = []
+    monkeypatch.setattr(  # type: ignore[attr-defined]
+        "frontend.components.components.html",
+        lambda body, **kwargs: captured.append(body),
+    )
+    monkeypatch.setattr(  # type: ignore[attr-defined]
+        "frontend.components.st.caption", lambda text: None
+    )
+
+    _, findings, source, improved = normalize_report_fields(
+        report, default_file="unsafe.cpp"
+    )
+    render_side_by_side_comparison(
+        original_code=source,
+        improved_code=improved,
+        findings=findings,
+        language="cpp",
+    )
+
+    assert len(captured) == 1
+    assert "Suggested Patch Preview" in captured[0]
+    assert "strcpy" in captured[0]
+    assert "std::strncpy" in captured[0]
+    assert 'class="diff-marker">-</span>' in captured[0]
+    assert 'class="diff-marker">+</span>' in captured[0]
+    assert "rgba(248, 81, 73, 0.28)" in captured[0]
+    assert "rgba(46, 160, 67, 0.28)" in captured[0]
+
+
 def test_unanchored_replacement_renders_snippet_comparison(
     monkeypatch: object,
 ) -> None:
@@ -216,7 +277,8 @@ def test_unanchored_replacement_renders_snippet_comparison(
     )
 
     assert len(captured) == 1
-    assert labels and "Suggested Replacement Comparison" in labels[0]
+    assert not labels
+    assert "Suggested Patch Preview" in captured[0]
     assert "rgba(248, 81, 73, 0.28)" in captured[0]
     assert "rgba(46, 160, 67, 0.28)" in captured[0]
 

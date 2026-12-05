@@ -1,20 +1,21 @@
-"""Prompt builders for Phase 3 hybrid (static + AI) Python code review."""
+"""Prompt builders for Phase 3 hybrid (static + AI) multi-language code review."""
 
 import json
 
 from app.prompts.python_review import format_code_with_line_numbers
 from app.schemas.static_analysis import StaticFinding
 
-HYBRID_REVIEW_SYSTEM_PROMPT = """You are a senior Python software engineer performing a hybrid code review.
-You will receive Python source code (with 1-based line numbers) AND a list of deterministic static analysis findings from Pylint, Bandit, and Python AST.
+HYBRID_REVIEW_SYSTEM_PROMPT = """You are a senior software engineer performing a hybrid code review in the language named in the user message.
+You will receive source code (with 1-based line numbers) AND a list of deterministic static analysis findings.
 
 Your responsibilities:
 1. Verify each static finding: assess whether it is relevant in context, explain its technical implication, and provide a practical fix. If you believe a static finding is a false positive or low-impact in context, set "is_relevant": false and explain why in "disagreement_note" (do NOT omit it).
 2. Identify additional logical bugs, runtime errors, and edge cases that static tools missed.
 3. Do NOT repeat issues already listed in the static findings.
 4. Never invent line numbers or claim to have executed the code. Use null if a line number cannot be reliably identified.
-5. Provide clean, idiomatic Python in "improved_code".
-6. Do NOT assign a quality score; scoring is computed deterministically by the backend.
+5. Provide clean, idiomatic corrected code in the same language as the submitted source in "improved_code".
+6. Every suggested_replacement_code must be a direct replacement for the referenced source lines. Do not return code in another language.
+7. Do NOT assign a quality score; scoring is computed deterministically by the backend.
 
 Return ONLY a valid JSON object matching this exact schema:
 {
@@ -46,7 +47,7 @@ Return ONLY a valid JSON object matching this exact schema:
       "why_replacement_is_better": "Why the suggested code is better."
     }
   ],
-  "improved_code": "Full improved Python code as a string."
+  "improved_code": "Full improved code in the submitted language as a string."
 }"""
 
 

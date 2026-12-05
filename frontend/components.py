@@ -12,6 +12,11 @@ from pygments.util import ClassNotFound
 import streamlit as st
 import streamlit.components.v1 as components
 
+from app.services.finding_enrichment import (
+    build_suggested_code,
+    normalize_multiline_code,
+)
+
 _PYGMENTS_FORMATTER = HtmlFormatter(
     nowrap=True,
     noclasses=True,
@@ -274,63 +279,14 @@ def render_top_navbar(
 
 def _normalize_multiline_code(code: str) -> str:
     """Decode escaped newlines only when the payload arrived as a single-line escaped string."""
-    if not code:
-        return ""
-    if "\n" not in code and "\\n" in code:
-        return code.replace("\\r\\n", "\n").replace("\\n", "\n").replace("\\t", "\t")
-    return code
+    return normalize_multiline_code(code)
 
 
 def _build_line_replacement_preview(
     original_code: str, findings: list[dict[str, Any]]
 ) -> str | None:
-    """Apply non-overlapping, line-anchored suggestions to build a diff preview."""
-    original_lines = original_code.splitlines()
-    patches: list[tuple[int, int, list[str]]] = []
-
-    for finding in findings:
-        replacement = finding.get("suggested_replacement_code")
-        if not isinstance(replacement, str) or not replacement.strip():
-            continue
-
-        start = finding.get("line_number")
-        end = finding.get("end_line_number") or start
-        if (
-            not isinstance(start, int)
-            or isinstance(start, bool)
-            or not isinstance(end, int)
-            or isinstance(end, bool)
-            or start < 1
-            or end < start
-            or end > len(original_lines)
-        ):
-            return None
-
-        replacement_lines = _normalize_multiline_code(replacement).splitlines()
-        patches.append((start, end, replacement_lines))
-
-    if not patches:
-        return None
-
-    patches.sort(key=lambda patch: patch[0])
-    if any(
-        current[0] <= previous[1]
-        for previous, current in zip(patches, patches[1:])
-    ):
-        return None
-
-    preview_lines: list[str] = []
-    next_line = 1
-    for start, end, replacement_lines in patches:
-        preview_lines.extend(original_lines[next_line - 1 : start - 1])
-        preview_lines.extend(replacement_lines)
-        next_line = end + 1
-    preview_lines.extend(original_lines[next_line - 1 :])
-
-    preview = "\n".join(preview_lines)
-    if original_code.endswith(("\n", "\r")) and preview_lines:
-        preview += "\n"
-    return preview if preview.strip() != original_code.strip() else None
+    """Apply validated, non-overlapping suggestions to build a diff preview."""
+    return build_suggested_code(original_code, findings)
 
 
 def _highlight_code_line(line: str, language: str = "python") -> str:
@@ -582,9 +538,10 @@ def render_side_by_side_comparison(
     if not has_full_fix:
         patch_preview = _build_line_replacement_preview(original_code, findings)
         if patch_preview is None:
-            st.caption(
-                "Complete corrected file is not available (no full-file changes returned). "
-                "Showing the original code and line-level replacement comparisons where source lines are available."
+            st.info(
+                "No complete corrected file or safely applicable replacement "
+                "suggestions were returned. Showing the original source only; "
+                "no correction has been inferred."
             )
             st.code(original_code, language=language, line_numbers=True, wrap_lines=False)
             snippets = [

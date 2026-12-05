@@ -122,6 +122,57 @@ async def test_hybrid_static_only_findings(
     assert body["quality_score"] == 93
 
 
+async def test_hybrid_cpp_line_fix_builds_full_corrected_code(
+    hybrid_api_client: httpx.AsyncClient, mock_openai_sdk: MagicMock
+) -> None:
+    """C++ replacement snippets flow through the API into a full suggested file."""
+    original = (
+        "#include <cstring>\n"
+        "void f(char* s) { char b[8]; strcpy(b, s); }\n"
+    )
+    replacement = (
+        "void f(char* s) { char b[8]; "
+        "std::strncpy(b, s, sizeof(b) - 1); "
+        "b[sizeof(b) - 1] = '\\0'; }"
+    )
+    mock_openai_sdk.chat.completions.create.return_value = make_chat_completion(
+        _hybrid_ai_payload(
+            summary="The fixed-size destination needs a bounded copy.",
+            static_assessments=[
+                {
+                    "error_code": "ML_SEC002",
+                    "line_number": 2,
+                    "end_line_number": 2,
+                    "is_relevant": True,
+                    "explanation": "strcpy can overflow the fixed-size buffer.",
+                    "suggested_fix": "Use a bounded copy and terminate the buffer.",
+                    "suggested_replacement_code": replacement,
+                }
+            ],
+            improved_code=original,
+        )
+    )
+
+    response = await hybrid_api_client.post(
+        "/api/v1/hybrid-review",
+        json={"code": original, "language": "C++", "filename": "unsafe.cpp"},
+    )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["improved_code"] == f"#include <cstring>\n{replacement}\n"
+    finding = body["findings"][0]
+    assert finding["end_line_number"] == 2
+    assert finding["original_code_snippet"] == (
+        "void f(char* s) { char b[8]; strcpy(b, s); }"
+    )
+    assert finding["suggested_replacement_code"] == replacement
+
+    call = mock_openai_sdk.chat.completions.create.call_args.kwargs
+    assert "same language" in call["messages"][0]["content"]
+    assert "Review the following C++ code" in call["messages"][1]["content"]
+
+
 async def test_hybrid_ai_only_findings(
     hybrid_api_client: httpx.AsyncClient, mock_openai_sdk: MagicMock
 ) -> None:
