@@ -161,6 +161,46 @@ def test_line_level_replacements_render_as_red_green_patch_preview(
     assert captions and "line-level suggestions" in captions[0]
 
 
+def test_unanchored_replacement_renders_snippet_comparison(
+    monkeypatch: object,
+) -> None:
+    """A replacement with an exact source snippet still gets a red/green comparison."""
+    from frontend.components import render_side_by_side_comparison
+
+    captured: list[str] = []
+    labels: list[str] = []
+    monkeypatch.setattr(  # type: ignore[attr-defined]
+        "frontend.components.components.html",
+        lambda body, **kwargs: captured.append(body),
+    )
+    monkeypatch.setattr(  # type: ignore[attr-defined]
+        "frontend.components.st.caption", lambda text: None
+    )
+    monkeypatch.setattr(  # type: ignore[attr-defined]
+        "frontend.components.st.code", lambda *args, **kwargs: None
+    )
+    monkeypatch.setattr(  # type: ignore[attr-defined]
+        "frontend.components.st.markdown",
+        lambda text, **kwargs: labels.append(text),
+    )
+
+    render_side_by_side_comparison(
+        original_code="def divide(a, b):\n    return a / b\n",
+        improved_code="def divide(a, b):\n    return a / b\n",
+        findings=[
+            {
+                "original_code_snippet": "    return a / b",
+                "suggested_replacement_code": "    return a // b",
+            }
+        ],
+    )
+
+    assert len(captured) == 1
+    assert labels and "Suggested Replacement Comparison" in labels[0]
+    assert "rgba(248, 81, 73, 0.28)" in captured[0]
+    assert "rgba(46, 160, 67, 0.28)" in captured[0]
+
+
 async def test_direct_review_saves_to_history_and_can_be_reopened(
     api_client: httpx.AsyncClient, mock_openai_sdk: MagicMock
 ) -> None:

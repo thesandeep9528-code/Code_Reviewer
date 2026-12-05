@@ -565,25 +565,47 @@ def render_side_by_side_comparison(
         if patch_preview is None:
             st.caption(
                 "Complete corrected file is not available (no full-file changes returned). "
-                "Showing original code and any line-level replacement snippets below."
+                "Showing the original code and line-level replacement comparisons where source lines are available."
             )
             st.code(original_code, language=language, line_numbers=True, wrap_lines=False)
             snippets = [
                 f for f in findings if f.get("suggested_replacement_code")
             ]
             if snippets:
+                original_lines = original_code.splitlines()
                 for idx, item in enumerate(snippets, start=1):
                     ln = item.get("line_number")
                     lbl = f"Line {ln}" if ln is not None else f"Snippet #{idx}"
-                    st.markdown(f"**{lbl} — Suggested Replacement:**")
-                    st.code(
-                        _normalize_multiline_code(
-                            str(item["suggested_replacement_code"])
-                        ),
-                        language=language,
-                        line_numbers=True,
-                        wrap_lines=False,
+                    before = _normalize_multiline_code(
+                        str(item.get("original_code_snippet") or "")
                     )
+                    if not before and isinstance(ln, int) and not isinstance(ln, bool):
+                        end_ln = item.get("end_line_number") or ln
+                        if (
+                            isinstance(end_ln, int)
+                            and not isinstance(end_ln, bool)
+                            and 1 <= ln <= end_ln <= len(original_lines)
+                        ):
+                            before = "\n".join(original_lines[ln - 1 : end_ln])
+
+                    replacement = _normalize_multiline_code(
+                        str(item["suggested_replacement_code"])
+                    )
+                    st.markdown(f"**{lbl} — Suggested Replacement Comparison:**")
+                    if before and before.strip() != replacement.strip():
+                        render_side_by_side_comparison(
+                            original_code=before,
+                            improved_code=replacement,
+                            findings=[],
+                            language=language,
+                        )
+                    else:
+                        st.code(
+                            replacement,
+                            language=language,
+                            line_numbers=True,
+                            wrap_lines=False,
+                        )
             return
 
         improved_code = patch_preview
