@@ -36,4 +36,7 @@ def load_backend_settings_from_secrets() -> None:
         except StreamlitSecretNotFoundError:
             return
         if value is not None:
-            os.environ.setdefault(key, str(value))
+            if key == "DEMO_LOGIN_ENABLED":
+                os.environ[key] = str(value)
+            else:
+                os.environ.setdefault(key, str(value))
