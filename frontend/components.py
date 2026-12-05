@@ -750,7 +750,7 @@ def render_side_by_side_comparison(
         .diff-toolbar {{ display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 16px; background: #161b22; border-bottom: 1px solid #30363d; font-size: 12.5px; }}
         .diff-legend {{ display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }}
         .diff-viewport {{ width: 100%; overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain; }}
-        .diff-columns {{ display: flex; width: 100%; min-width: 820px; }}
+        .diff-columns {{ display: flex; width: 100%; min-width: 640px; }}
         .diff-panel {{ flex: 1 1 0; width: 50%; min-width: 0; overflow: hidden; background: #0d1117; }}
         .diff-panel + .diff-panel {{ border-left: 1px solid #30363d; }}
         .diff-panel-title {{ height: 36px; padding: 9px 14px; overflow: hidden; background: #161b22; border-bottom: 1px solid #30363d; color: #8b949e; font-size: 12px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }}
