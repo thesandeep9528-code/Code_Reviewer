@@ -252,3 +252,60 @@ async def test_advanced_review_builds_line_fixes_for_every_supported_language(
         assert body["before_after"]["unified_diff"]
         call = mock_openai_sdk.chat.completions.create.call_args.kwargs
         assert SUPPORTED_LANGUAGES[language].display_name in call["messages"][1]["content"]
+
+
+async def test_advanced_review_applies_multiline_fixes_for_every_language(
+    advanced_api_client: httpx.AsyncClient,
+    mock_openai_sdk: MagicMock,
+    multiline_language_review_cases: dict[str, tuple[str, int, str, str]],
+) -> None:
+    """Advanced review creates anchored full-file diffs for every supported language."""
+    assert set(multiline_language_review_cases) == set(SUPPORTED_LANGUAGES)
+    for language, (
+        code,
+        start_line,
+        original_snippet,
+        replacement,
+    ) in multiline_language_review_cases.items():
+        mock_openai_sdk.chat.completions.create.return_value = make_chat_completion(
+            json.dumps(
+                {
+                    "summary": "A safe multi-line correction is available.",
+                    "static_assessments": [],
+                    "additional_findings": [
+                        {
+                            "severity": "Medium",
+                            "category": "Code Quality",
+                            "line_number": start_line,
+                            "original_code_snippet": original_snippet,
+                            "explanation": "The block can be simplified.",
+                            "suggested_fix": "Replace the full indicated block.",
+                            "suggested_replacement_code": replacement,
+                        }
+                    ],
+                    "complexity_insights": [],
+                    "change_explanations": [],
+                }
+            )
+        )
+
+        response = await advanced_api_client.post(
+            "/api/v1/advanced-review",
+            json={"code": code, "language": language},
+        )
+
+        assert response.status_code == 200
+        comparison = response.json()["before_after"]
+        original_lines = code.splitlines()
+        expected_lines = (
+            original_lines[: start_line - 1]
+            + replacement.splitlines()
+            + original_lines[
+                start_line - 1 + len(original_snippet.splitlines()) :
+            ]
+        )
+        expected_code = "\n".join(expected_lines) + "\n"
+        assert comparison["suggested_code"] == expected_code
+        assert comparison["unified_diff"]
+        assert f"-{original_snippet.splitlines()[0]}" in comparison["unified_diff"]
+        assert f"+{replacement.splitlines()[0]}" in comparison["unified_diff"]

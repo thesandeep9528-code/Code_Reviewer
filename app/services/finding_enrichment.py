@@ -18,11 +18,12 @@ def validate_and_extract_snippet(
     code: str,
     line_number: int | None,
     end_line_number: int | None = None,
+    original_code_snippet: str | None = None,
 ) -> tuple[int | None, int | None, str | None]:
     """Validate 1-based line numbers against code and extract the exact snippet.
 
     Returns (validated_line, validated_end_line, original_snippet).
-    Out-of-bounds line numbers are cleared to None rather than invented.
+    A supplied exact snippet can safely establish an omitted end line.
     """
     if (
         not isinstance(line_number, int)
@@ -36,18 +37,30 @@ def validate_and_extract_snippet(
     if line_number > total_lines:
         return None, None, None
 
-    if end_line_number is not None:
+    supplied_lines = (
+        normalize_multiline_code(original_code_snippet).splitlines()
+        if isinstance(original_code_snippet, str) and original_code_snippet.strip()
+        else []
+    )
+    resolved_end = end_line_number
+    if resolved_end is None and supplied_lines:
+        resolved_end = line_number + len(supplied_lines) - 1
+
+    if resolved_end is not None:
         if (
-            not isinstance(end_line_number, int)
-            or isinstance(end_line_number, bool)
-            or end_line_number < line_number
-            or end_line_number > total_lines
+            not isinstance(resolved_end, int)
+            or isinstance(resolved_end, bool)
+            or resolved_end < line_number
+            or resolved_end > total_lines
         ):
             return None, None, None
+    else:
+        resolved_end = line_number
 
-    resolved_end = end_line_number or line_number
-
-    snippet = "\n".join(lines[line_number - 1 : resolved_end])
+    source_lines = lines[line_number - 1 : resolved_end]
+    if supplied_lines and source_lines != supplied_lines:
+        return None, None, None
+    snippet = "\n".join(source_lines)
     return line_number, resolved_end, snippet
 
 

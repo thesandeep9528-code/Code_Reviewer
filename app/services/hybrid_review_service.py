@@ -222,6 +222,7 @@ class HybridReviewService:
                         file_name=filename,
                         line_number=sf.line_number,
                         end_line_number=matched.end_line_number,
+                        original_code_snippet=matched.original_code_snippet,
                         error_code=sf.error_code,
                         explanation=f"{sf.description} {matched.explanation}".strip(),
                         why_is_it_wrong=matched.why_is_it_wrong,
@@ -267,6 +268,7 @@ class HybridReviewService:
                         file_name=filename,
                         line_number=ai_item.line_number,
                         end_line_number=ai_item.end_line_number,
+                        original_code_snippet=ai_item.original_code_snippet,
                         error_code=None,
                         explanation=ai_item.explanation,
                         why_is_it_wrong=ai_item.why_is_it_wrong,
@@ -285,6 +287,7 @@ class HybridReviewService:
                     code=code,
                     line_number=item.line_number,
                     end_line_number=item.end_line_number,
+                    original_code_snippet=item.original_code_snippet,
                 )
                 item.file_name = filename
                 item.line_number = line

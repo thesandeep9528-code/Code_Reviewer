@@ -52,6 +52,7 @@ class AIStaticAssessment(BaseModel):
     error_code: str = Field(..., min_length=1)
     line_number: int | None = Field(default=None, ge=1)
     end_line_number: int | None = Field(default=None, ge=1)
+    original_code_snippet: str | None = None
     is_relevant: bool = True
     explanation: str = Field(..., min_length=1)
     why_is_it_wrong: str | None = None
@@ -68,6 +69,7 @@ class AIAdditionalFinding(BaseModel):
     category: str = Field(..., min_length=1)
     line_number: int | None = Field(default=None, ge=1)
     end_line_number: int | None = Field(default=None, ge=1)
+    original_code_snippet: str | None = None
     explanation: str = Field(..., min_length=1)
     why_is_it_wrong: str | None = None
     suggested_fix: str = Field(..., min_length=1)

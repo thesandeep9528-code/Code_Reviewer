@@ -26,7 +26,7 @@ def test_streamlit_frontend_compiles_cleanly() -> None:
 
 
 def test_validate_and_extract_snippet_bounds() -> None:
-    """Line validation clears out-of-bounds lines and extracts exact snippets."""
+    """Line validation clears invalid ranges and verifies/infer exact snippets."""
     from app.services.finding_enrichment import validate_and_extract_snippet
 
     code = "a = 1\nb = 2\nc = 3\n"
@@ -44,6 +44,20 @@ def test_validate_and_extract_snippet_bounds() -> None:
         code=code, line_number=2, end_line_number=99
     )
     assert bad_range == (None, None, None)
+
+    inferred_range = validate_and_extract_snippet(
+        code=code,
+        line_number=2,
+        original_code_snippet="b = 2\nc = 3",
+    )
+    assert inferred_range == (2, 3, "b = 2\nc = 3")
+
+    mismatched_snippet = validate_and_extract_snippet(
+        code=code,
+        line_number=2,
+        original_code_snippet="a = 1\nc = 3",
+    )
+    assert mismatched_snippet == (None, None, None)
 
 
 def test_suggested_code_supports_deletions_and_infers_multiline_anchor() -> None:

@@ -71,6 +71,7 @@ class ReviewService:
                 code=request.code,
                 line_number=issue.line_number,
                 end_line_number=issue.end_line_number,
+                original_code_snippet=issue.original_code_snippet,
             )
             issue.file_name = request.filename
             issue.line_number = line

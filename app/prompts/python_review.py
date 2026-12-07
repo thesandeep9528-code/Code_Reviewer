@@ -32,6 +32,7 @@ Return ONLY a valid JSON object matching this exact structure:
       "category": "Logical Bug" | "Runtime Error" | "Edge Case" | "Code Quality" | "Readability" | "Performance" | "Security",
       "line_number": <integer >= 1 or null>,
       "end_line_number": <integer >= line_number or null>,
+      "original_code_snippet": "Exact original source lines covered by this finding, without line-number prefixes.",
       "explanation": "What is wrong with this line or block.",
       "why_is_it_wrong": "Technical reason why this pattern causes bugs, risks, or quality issues.",
       "suggested_fix": "Specific recommendation on what should be changed.",

@@ -94,6 +94,61 @@ def supported_language_review_cases() -> dict[str, tuple[str, int, str]]:
 
 
 @pytest.fixture
+def multiline_language_review_cases() -> dict[str, tuple[str, int, str, str]]:
+    """Provide exact multi-line source anchors and replacements for every language."""
+    return {
+        "python": (
+            "def f():\n    value = 1\n    return value\n",
+            2,
+            "    value = 1\n    return value",
+            "    return 2",
+        ),
+        "javascript": (
+            "function f() {\n  const value = 1;\n  return value;\n}\n",
+            2,
+            "  const value = 1;\n  return value;",
+            "  return 2;",
+        ),
+        "typescript": (
+            "function f(): number {\n  const value = 1;\n  return value;\n}\n",
+            2,
+            "  const value = 1;\n  return value;",
+            "  return 2;",
+        ),
+        "java": (
+            "class F {\n  int f() {\n    int value = 1;\n    return value;\n  }\n}\n",
+            3,
+            "    int value = 1;\n    return value;",
+            "    return 2;",
+        ),
+        "cpp": (
+            "int f() {\n  int value = 1;\n  return value;\n}\n",
+            2,
+            "  int value = 1;\n  return value;",
+            "  return 2;",
+        ),
+        "c": (
+            "int f(void) {\n  int value = 1;\n  return value;\n}\n",
+            2,
+            "  int value = 1;\n  return value;",
+            "  return 2;",
+        ),
+        "go": (
+            "package main\nfunc f() int {\n\tvalue := 1\n\treturn value\n}\n",
+            3,
+            "\tvalue := 1\n\treturn value",
+            "\treturn 2",
+        ),
+        "rust": (
+            "fn f() -> i32 {\n  let value = 1;\n  value\n}\n",
+            2,
+            "  let value = 1;\n  value",
+            "  2",
+        ),
+    }
+
+
+@pytest.fixture
 def mock_openai_sdk() -> MagicMock:
     """Provide a mocked AsyncOpenAI client with an async completions.create mock."""
     sdk_client = MagicMock()

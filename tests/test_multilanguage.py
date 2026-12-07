@@ -123,3 +123,58 @@ async def test_ai_review_builds_line_fixes_for_every_supported_language(
         assert body["issues"][0]["original_code_snippet"] == original_line
         call = mock_openai_sdk.chat.completions.create.call_args.kwargs
         assert SUPPORTED_LANGUAGES[language].display_name in call["messages"][1]["content"]
+
+
+async def test_ai_review_applies_multiline_replacements_for_every_language(
+    api_client: httpx.AsyncClient,
+    mock_openai_sdk: MagicMock,
+    multiline_language_review_cases: dict[str, tuple[str, int, str, str]],
+) -> None:
+    """Multi-line suggestions without an end line are anchored by their exact source snippet."""
+    assert set(multiline_language_review_cases) == set(SUPPORTED_LANGUAGES)
+    for language, (
+        code,
+        start_line,
+        original_snippet,
+        replacement,
+    ) in multiline_language_review_cases.items():
+        payload = json.loads(
+            valid_review_payload(
+                issues=[
+                    {
+                        "severity": "Medium",
+                        "category": "Code Quality",
+                        "line_number": start_line,
+                        "original_code_snippet": original_snippet,
+                        "explanation": "The block can be simplified.",
+                        "suggested_fix": "Replace the full indicated block.",
+                        "suggested_replacement_code": replacement,
+                    }
+                ]
+            )
+        )
+        payload.pop("improved_code")
+        mock_openai_sdk.chat.completions.create.return_value = make_chat_completion(
+            json.dumps(payload)
+        )
+
+        response = await api_client.post(
+            "/api/v1/review",
+            json={"code": code, "language": language},
+        )
+
+        assert response.status_code == 200
+        body = response.json()
+        original_lines = code.splitlines()
+        snippet_line_count = len(original_snippet.splitlines())
+        expected_lines = (
+            original_lines[: start_line - 1]
+            + replacement.splitlines()
+            + original_lines[start_line - 1 + snippet_line_count :]
+        )
+        assert body["improved_code"] == "\n".join(expected_lines) + "\n"
+        assert body["issues"][0]["line_number"] == start_line
+        assert body["issues"][0]["end_line_number"] == (
+            start_line + snippet_line_count - 1
+        )
+        assert body["issues"][0]["original_code_snippet"] == original_snippet
