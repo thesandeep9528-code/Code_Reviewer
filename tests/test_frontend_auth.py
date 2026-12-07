@@ -41,6 +41,31 @@ def test_demo_login_can_be_disabled(monkeypatch: pytest.MonkeyPatch) -> None:
     assert not app.exception
 
 
+def test_direct_review_blocks_a_pasted_language_mismatch(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The direct review UI requires a language correction before submission."""
+    monkeypatch.setenv("DEMO_LOGIN_ENABLED", "false")
+    app = AppTest.from_file("frontend/app.py").run(timeout=20)
+    app.session_state["auth_token"] = "test-token"
+    app.session_state["nav"] = "Direct Code Review"
+    app = app.run(timeout=20)
+
+    source_area = next(
+        element for element in app.text_area if element.label == "Source Code"
+    )
+    app = source_area.set_value("function render() { return 1; }\n").run(timeout=20)
+    assert any("appears to be" in warning.value for warning in app.warning)
+
+    review_button = next(button for button in app.button if button.label == "Review Code")
+    app = review_button.click().run(timeout=20)
+
+    assert any(
+        "Resolve the language mismatch" in error.value for error in app.error
+    )
+    assert not app.exception
+
+
 def test_backend_settings_load_from_streamlit_secrets(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

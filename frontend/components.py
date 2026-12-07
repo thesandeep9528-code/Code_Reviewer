@@ -419,6 +419,9 @@ def render_detailed_findings(
     language: str = "python",
 ) -> None:
     """Render detailed line-by-line issue cards with Jump-to-Line and Copy buttons."""
+    st.caption(
+        "Findings are evidence-based signals, not an exhaustive guarantee that all bugs were found."
+    )
     filtered = [
         f
         for f in findings
@@ -449,6 +452,24 @@ def render_detailed_findings(
             if item.get("source")
             else ""
         )
+        verification = item.get("ai_verification")
+        if verification == "Confirmed":
+            confidence_label = "Confirmed by AI"
+        elif verification == "Disputed":
+            confidence_label = "Disputed by AI"
+        elif verification == "AI Suggestion":
+            confidence_label = "Potential risk · AI suggestion"
+        elif verification == "Potential Risk" or not item.get("confirmed", True):
+            confidence_label = "Potential risk · static pattern"
+        elif verification == "Not Assessed":
+            confidence_label = "Static finding · AI not assessed"
+        else:
+            confidence_label = ""
+        confidence_badge = (
+            f'<span class="cr-badge">{html.escape(confidence_label)}</span>'
+            if confidence_label
+            else ""
+        )
 
         with st.expander(
             f"#{idx} [{sev}] {cat} · {fname} ({line_text})", expanded=(idx == 1)
@@ -458,6 +479,7 @@ def render_detailed_findings(
                 f'<span class="cr-badge {sev_cls}">{html.escape(sev)}</span>'
                 f'<span class="cr-badge">{html.escape(cat)}</span>'
                 f"{source_badge}"
+                f"{confidence_badge}"
                 f'<span class="cr-badge">{html.escape(fname)} · {line_text}</span>'
                 f"</div>",
                 unsafe_allow_html=True,

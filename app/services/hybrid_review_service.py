@@ -207,8 +207,12 @@ class HybridReviewService:
                         error_code=sf.error_code,
                         explanation=sf.description,
                         suggested_fix=f"Address {sf.tool} {sf.error_code} on the referenced line.",
-                        confirmed=True,
-                        ai_verification="Not Assessed",
+                        confirmed=sf.tool != "pattern",
+                        ai_verification=(
+                            "Potential Risk"
+                            if sf.tool == "pattern"
+                            else "Not Assessed"
+                        ),
                         disagreement_note=None,
                     )
                 )
@@ -246,7 +250,7 @@ class HybridReviewService:
                         error_code=sf.error_code,
                         explanation=sf.description,
                         suggested_fix=matched.suggested_fix,
-                        confirmed=True,
+                        confirmed=sf.tool != "pattern",
                         ai_verification="Disputed",
                         disagreement_note=(
                             matched.disagreement_note

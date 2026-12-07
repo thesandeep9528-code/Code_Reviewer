@@ -54,7 +54,7 @@ class StaticAnalysisService:
             normalized = self._normalizer.normalize(raw_findings)
             return StaticAnalysisResponse(
                 syntax_valid=syntax_valid,
-                tools_run=["pattern"],
+                tools_run=["parser", "pattern"],
                 total_findings=len(normalized),
                 findings=normalized,
             )

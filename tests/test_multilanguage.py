@@ -58,7 +58,7 @@ async def test_static_and_ai_review_support_non_python_languages(
         },
     )
     assert static_resp.status_code == 200
-    assert static_resp.json()["tools_run"] == ["pattern"]
+    assert static_resp.json()["tools_run"] == ["parser", "pattern"]
     assert static_resp.json()["total_findings"] >= 1
 
     mock_openai_sdk.chat.completions.create.return_value = make_chat_completion(

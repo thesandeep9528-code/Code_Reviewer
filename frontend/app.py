@@ -14,6 +14,7 @@ if PROJECT_ROOT_PATH in sys.path:
 sys.path.insert(0, PROJECT_ROOT_PATH)
 
 from app.core.languages import SUPPORTED_LANGUAGES, detect_language_from_path
+from app.services.language_detection import detect_source_language, suggest_filename
 from frontend.api_client import request_local_api
 from frontend.backend_config import load_backend_settings_from_secrets
 from demo_account import (
@@ -198,7 +199,9 @@ def _render_github_report_view(
         chosen_idx = file_labels.index(chosen_file_lbl)
 
     selected_fr = file_results[chosen_idx]
-    file_lang = _infer_language_from_filename(selected_fr["file_path"])
+    file_lang = selected_fr.get("review_language") or _infer_language_from_filename(
+        selected_fr.get("review_filename") or selected_fr["file_path"]
+    )
     if file_lang is None or file_lang not in SUPPORTED_LANGUAGES:
         st.error("This file uses a language that is not supported for comparison.")
         return
@@ -209,6 +212,11 @@ def _render_github_report_view(
     )
 
     with detail_col:
+        if selected_fr.get("review_filename") != selected_fr["file_path"]:
+            st.caption(
+                f"Reviewed as `{selected_fr['review_filename']}`; "
+                "GitHub source and commit target remain the original path."
+            )
         sev_filter, cat_filter = render_review_summary_bar(
             review_data, findings, summary, key_prefix=jump_key
         )
@@ -554,10 +562,19 @@ elif page == "Direct Code Review":
             ["Hybrid Review", "AI-only Review", "Advanced Review"],
         )
     with c_lang:
-        lang_label = st.selectbox("Language", list(LANGUAGE_LABELS.keys()))
+        lang_label = st.selectbox(
+            "Language",
+            list(LANGUAGE_LABELS.keys()),
+            key="direct_language_label",
+        )
         selected_lang = LANGUAGE_LABELS[lang_label]
     with c_file:
-        filename = st.text_input("File Name", value="main.py")
+        filename_key = "direct_filename"
+        filename = st.text_input(
+            "File Name",
+            value=suggest_filename("main", selected_lang),
+            key=filename_key,
+        )
 
     st.markdown(
         f'<div class="cr-ide-header"><span>'
@@ -575,6 +592,52 @@ elif page == "Direct Code Review":
         label_visibility="collapsed",
     )
 
+    detection = detect_source_language(code_input, filename)
+    language_mismatch = (
+        detection.detected_language is not None
+        and detection.detected_language != selected_lang
+    )
+    filename_mismatch = detection.extension_language != selected_lang
+
+    if language_mismatch:
+        detected_label = SUPPORTED_LANGUAGES[
+            detection.detected_language
+        ].display_name
+        st.warning(
+            f"Code appears to be **{detected_label}**, but **{lang_label}** is selected. "
+            "Change the selected language before starting the review."
+        )
+        if st.button(
+            f"Switch selected language to {detected_label}",
+            key="direct_use_detected_language",
+        ):
+            st.session_state["direct_language_label"] = detected_label
+            st.rerun()
+
+    if filename_mismatch:
+        suggested_name = suggest_filename(filename, selected_lang)
+        st.warning(
+            f"File extension does not match **{lang_label}**. "
+            f"Suggested filename: `{suggested_name}`."
+        )
+        if st.button(
+            "Use suggested filename",
+            key="direct_apply_suggested_filename",
+        ):
+            st.session_state[filename_key] = suggested_name
+            st.rerun()
+
+    if detection.syntax_valid is False and detection.detected_language == selected_lang:
+        line_text = (
+            f" near line {detection.syntax_error_line}"
+            if detection.syntax_error_line
+            else ""
+        )
+        st.warning(
+            f"The {lang_label} parser found a syntax error{line_text}. "
+            "You can still review the code to investigate it."
+        )
+
     if code_input.strip():
         with st.expander("Line-Numbered Syntax Preview", expanded=False):
             render_code_viewer(
@@ -586,6 +649,10 @@ elif page == "Direct Code Review":
     if st.button("Review Code", type="primary"):
         if not code_input.strip():
             st.warning("Please enter source code before reviewing.")
+        elif language_mismatch:
+            st.error("Resolve the language mismatch before starting the review.")
+        elif filename_mismatch:
+            st.error("Update the filename extension before starting the review.")
         else:
             endpoint_map = {
                 "Hybrid Review": "/api/v1/hybrid-review",
@@ -631,7 +698,7 @@ elif page == "GitHub Review":
         if not repo_url.strip():
             st.warning("Please enter a public GitHub repository URL.")
         else:
-            with st.spinner("Fetching repository metadata and Python file tree..."):
+            with st.spinner("Fetching repository metadata and supported source files..."):
                 files_resp = _api_request(
                     "POST",
                     "/api/v1/github-review/files",
@@ -640,6 +707,8 @@ elif page == "GitHub Review":
             if isinstance(files_resp, dict):
                 st.session_state["gh_files_data"] = files_resp
                 st.session_state["gh_repo_url"] = repo_url.strip()
+                st.session_state.pop("gh_inspection_data", None)
+                st.session_state.pop("gh_inspected_selected", None)
                 st.session_state.pop("gh_review_result", None)
 
     gh_files = st.session_state.get("gh_files_data")
@@ -658,10 +727,144 @@ elif page == "GitHub Review":
             "Select Source Files to Review",
             options=supported,
             default=supported[:max_sel],
+            key="gh_selected_files",
         )
-        if st.button("Start Repository Review", type="primary"):
+        if st.button("Inspect Selected Files"):
             if not selected:
-                st.warning("Select at least one Python file.")
+                st.warning("Select at least one source file.")
+            else:
+                st.session_state.pop("gh_inspection_data", None)
+                st.session_state.pop("gh_inspected_selected", None)
+                with st.spinner("Fetching selected files and detecting languages..."):
+                    inspection_resp = _api_request(
+                        "POST",
+                        "/api/v1/github-review/inspect",
+                        {
+                            "repo_url": st.session_state.get(
+                                "gh_repo_url", repo_url.strip()
+                            ),
+                            "selected_files": selected,
+                        },
+                    )
+                if isinstance(inspection_resp, dict):
+                    st.session_state["gh_inspection_data"] = inspection_resp
+                    st.session_state["gh_inspected_selected"] = list(selected)
+
+        inspection_data = st.session_state.get("gh_inspection_data")
+        inspected_selected = st.session_state.get("gh_inspected_selected", [])
+        inspection_current = (
+            isinstance(inspection_data, dict)
+            and set(inspected_selected) == set(selected)
+        )
+        review_languages: dict[str, str] = {}
+        renamed_files: dict[str, str] = {}
+        mismatched_files: list[str] = []
+        invalid_renames: list[str] = []
+
+        if inspection_current:
+            st.subheader("Language and Filename Validation")
+            for item in inspection_data.get("files", []):
+                file_path = item["file_path"]
+                detected = item.get("detected_language")
+                extension_language = item.get("extension_language")
+                detected_or_extension = detected or extension_language
+                detected_label = (
+                    SUPPORTED_LANGUAGES[detected_or_extension].display_name
+                    if detected_or_extension
+                    else list(LANGUAGE_LABELS.keys())[0]
+                )
+                with st.container(border=True):
+                    st.markdown(f"**{file_path}**")
+                    language_col, filename_col = st.columns(2)
+                    with language_col:
+                        default_language = detected_label
+                        chosen_label = st.selectbox(
+                            "Review language",
+                            list(LANGUAGE_LABELS.keys()),
+                            index=list(LANGUAGE_LABELS.keys()).index(default_language),
+                            key=f"gh_language_{file_path}",
+                        )
+                    chosen_language = LANGUAGE_LABELS[chosen_label]
+                    review_languages[file_path] = chosen_language
+
+                    with filename_col:
+                        original_name = Path(file_path).name
+                        filename_key = f"gh_filename_{file_path}"
+                        review_filename = st.text_input(
+                            "Review filename",
+                            value=original_name,
+                            key=filename_key,
+                        ).strip()
+                        suggested_name = suggest_filename(
+                            review_filename or original_name, chosen_language
+                        )
+                        if review_filename and review_filename != original_name:
+                            renamed_files[file_path] = review_filename
+                            if (
+                                "/" in review_filename
+                                or "\\" in review_filename
+                                or review_filename in {".", ".."}
+                                or any(ord(char) < 32 for char in review_filename)
+                            ):
+                                invalid_renames.append(file_path)
+                                st.warning(
+                                    "Enter a filename only, without folder separators or control characters."
+                                )
+                        if (
+                            detect_language_from_path(review_filename)
+                            != chosen_language
+                        ):
+                            st.caption(
+                                f"Suggested extension: `{suggested_name}`. "
+                                "The original GitHub filename is preserved unless renamed."
+                            )
+                            if (
+                                review_filename != original_name
+                                and review_filename
+                            ):
+                                invalid_renames.append(file_path)
+                                st.warning(
+                                    "A renamed file must use the extension for "
+                                    f"the selected {chosen_label} language."
+                                )
+                            if st.button(
+                                "Use suggested extension",
+                                key=f"gh_suggest_name_{file_path}",
+                            ):
+                                st.session_state[filename_key] = suggested_name
+                                st.rerun()
+
+                    if detected and chosen_language != detected:
+                        mismatched_files.append(file_path)
+                        st.warning(
+                            f"File contents parse as "
+                            f"**{SUPPORTED_LANGUAGES[detected].display_name}**, "
+                            f"not **{chosen_label}**. Choose the detected language "
+                            "before review."
+                        )
+                    if item.get("syntax_valid") is False:
+                        error_line = item.get("syntax_error_line")
+                        location = f" near line {error_line}" if error_line else ""
+                        st.warning(
+                            f"Parser reports a syntax issue{location}; review can "
+                            "still proceed to investigate it."
+                        )
+                    if len(item.get("parser_candidates", [])) > 1:
+                        st.caption(
+                            "Multiple parsers accept this source; the filename "
+                            "extension was used as the primary language signal."
+                        )
+
+        review_clicked = st.button(
+            "Start Repository Review",
+            type="primary",
+            disabled=not inspection_current,
+        )
+        if review_clicked:
+            if mismatched_files or invalid_renames:
+                st.error(
+                    "Resolve all language mismatches and invalid renamed extensions before reviewing."
+                )
             else:
                 with st.spinner(
                     f"Analyzing {len(selected)} file(s) concurrently (static + AI)..."
@@ -670,8 +873,12 @@ elif page == "GitHub Review":
                         "POST",
                         "/api/v1/github-review",
                         {
-                            "repo_url": st.session_state.get("gh_repo_url", repo_url.strip()),
+                            "repo_url": st.session_state.get(
+                                "gh_repo_url", repo_url.strip()
+                            ),
                             "selected_files": selected,
+                            "review_languages": review_languages,
+                            "renamed_files": renamed_files,
                         },
                     )
                 if isinstance(repo_resp, dict):

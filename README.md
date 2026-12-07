@@ -37,7 +37,9 @@
 
 | Capability | Description |
 | :--- | :--- |
-| **Multi-Language Static & AI Review** | Supports **Python, JavaScript, TypeScript, Java, C++, C, Go, and Rust** — running AST + Pylint + Bandit for Python and deterministic security/quality pattern checks for other languages, paired with OpenAI SDK (`json_object` + Pydantic validation). |
+| **Multi-Language Static & AI Review** | Supports **Python, JavaScript, TypeScript, Java, C++, C, Go, and Rust** — using Python AST + Pylint + Bandit, Tree-sitter parsing and syntax checks for all supported languages, deterministic security/quality patterns, and AI deep review. |
+| **Language & Filename Validation** | Detects language from file extensions and source content before review, blocks unresolved mismatches, and suggests an appropriate filename extension. GitHub filenames remain unchanged unless renamed. |
+| **Finding Confidence & Limits** | Identifies parser/tool findings separately from heuristic pattern risks and AI suggestions. Each result includes validated line references where available; the analysis is not an exhaustive guarantee. |
 | **Hybrid & Advanced Review** | Merges static findings with AI verification, preserves provenance (`Static Analysis` vs `AI Analysis`), validates line numbers & extracts exact snippets, generates side-by-side Before/After diffs, and computes deterministic 0–100 & 4D scores. |
 | **GitHub Repo Review & Push** | Fetches public repository trees via GitHub REST API, filters out `.venv`, `node_modules`, `.git`, caches, binaries, and large generated files, reviews selected source files concurrently, and lets users explicitly commit & push suggested fixes back to GitHub. |
 | **Review History** | Persists completed reviews to JSON and lets users reopen full historical reports from the UI or API. |
@@ -54,6 +56,7 @@
 | **Pydantic v2 & `pydantic-settings`** | Validation & Config | Validates request payloads, enforces strict structured JSON schemas on AI outputs, and loads `.env` settings (`python-dotenv`). |
 | **Official OpenAI SDK (`AsyncOpenAI`)** | AI Engine | Executes async LLM code reviews, static finding verification, and edge-case/logic analysis in `json_object` mode. |
 | **Python `ast` & `difflib`** | Static & Diff Engine | Performs zero-execution Python AST checks (complexity, unused imports/vars, duplication, edge cases) and generates aligned Before/After diffs. |
+| **Tree-sitter Language Pack** | Parsing & Validation | Parses all eight supported languages without executing submitted code; provides syntax diagnostics and source-language evidence. |
 | **Pylint & Bandit** | Static & Security | Runs isolated subprocess checks for Python code quality/runtime issues (`Pylint`) and security vulnerabilities/hardcoded secrets (`Bandit`). |
 | **HTTPX** | HTTP Client | Powers async GitHub REST API v3 calls (fetching trees/files and committing fixes with retries) and Streamlit-to-FastAPI communication. |
 | **Streamlit** | Frontend & Dashboard | Renders the 4-section developer UI (`frontend/app.py`) and the interactive benchmark evaluation dashboard (`evaluation/dashboard.py`). |
@@ -73,7 +76,8 @@
 ```mermaid
 %%{init: {'theme': 'base', 'themeVariables': { 'fontSize': '18px', 'fontFamily': 'Segoe UI, Inter, Arial, sans-serif', 'primaryTextColor': '#ffffff', 'lineColor': '#64748b' }}}%%
 flowchart TD
-    A["1. User / Streamlit UI<br/>Paste Python Code"]:::ui --> B["2. FastAPI Validation<br/>Non-empty Python & Size Check"]:::api
+    A["1. User / Streamlit UI<br/>Paste source code"]:::ui --> A1["Detect language & validate filename<br/>Resolve mismatch before review"]:::ui
+    A1 --> B["2. FastAPI Validation<br/>Supported language & size check"]:::api
     B --> C["3. Static Analysis Engine<br/>(Never Executes Code)"]:::static
 
     C --> C1["AST Analyzer<br/>Complexity, Unused, Edge Cases"]:::tool
@@ -114,20 +118,25 @@ sequenceDiagram
         UI->>API: 2. POST /api/v1/github-review/files
         API->>GH: 3. Fetch Default Branch & File Tree
         GH-->>API: Tree Metadata (.py, .venv, node_modules, etc.)
-        API-->>UI: 4. Return Filtered Python (.py) Files
+        API-->>UI: 4. Return Filtered Supported-Language Files
     end
 
     rect rgb(245, 243, 255)
-        User->>UI: 5. Select Files & Click Start Review
-        UI->>API: 6. POST /api/v1/github-review (selected_files)
-        loop Each Selected Python File
-            API->>GH: Fetch UTF-8 File Content
+        User->>UI: 5. Select Files & Inspect
+        UI->>API: 6. POST /api/v1/github-review/inspect
+        API->>GH: Fetch Selected UTF-8 File Content
+        API->>API: Detect language, syntax & filename suggestion
+        API-->>UI: Return inspection evidence
+        User->>UI: Resolve language & optionally rename
+        UI->>API: 7. POST /api/v1/github-review (validated selection)
+        loop Each Selected Source File
+            API->>GH: Fetch Original GitHub Path
             API->>Engine: Run Static + AI + Deterministic Score
         end
     end
 
     rect rgb(236, 253, 245)
-        API-->>UI: 7. Repo Score, Severity Breakdown & File Reports
+        API-->>UI: 8. Repo Score, Severity Breakdown & File Reports
     end
 ```
 
@@ -248,6 +257,7 @@ python -m streamlit run evaluation/dashboard.py
 | `POST` | `/api/v1/hybrid-review` | Consolidated static + AI review with deterministic score |
 | `POST` | `/api/v1/advanced-review` | Deep AST checks, unified before/after diff, and 4D scoring |
 | `POST` | `/api/v1/github-review/files` | Discover supported source files in a public GitHub repo |
+| `POST` | `/api/v1/github-review/inspect` | Inspect selected GitHub files for language and syntax before review |
 | `POST` | `/api/v1/github-review` | Run hybrid review on selected GitHub repository files |
 | `POST` | `/api/v1/github-review/commit` | Commit and push suggested code fixes to a GitHub repository |
 | `GET` | `/api/v1/history` | List saved review summaries |
@@ -414,7 +424,7 @@ Cloud may discard those files when the app restarts.
 ```bash
 python -m pytest -v
 ```
-- **56/56 tests passing** with mocked OpenAI and GitHub API responses, plus real Pylint, Bandit, Python AST, multi-language pattern checks, and Before/After rendering tests.
+- **83/83 tests passing** with mocked OpenAI and GitHub API responses, plus real Pylint, Bandit, Python AST, Tree-sitter parsing, language-validation flows, and Before/After rendering tests.
 
 ---
 

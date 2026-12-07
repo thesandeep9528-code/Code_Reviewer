@@ -223,6 +223,37 @@ async def test_hybrid_builds_line_fixes_for_every_supported_language(
         assert SUPPORTED_LANGUAGES[language].display_name in call["messages"][1]["content"]
 
 
+async def test_unverified_pattern_findings_are_labeled_as_potential_risks(
+    hybrid_api_client: httpx.AsyncClient, mock_openai_sdk: MagicMock
+) -> None:
+    """Heuristic pattern matches are not presented as confirmed defects."""
+    mock_openai_sdk.chat.completions.create.return_value = make_chat_completion(
+        _hybrid_ai_payload(
+            summary="The source contains a debug log statement.",
+            static_assessments=[],
+            additional_findings=[],
+            improved_code="const value = 1;\n",
+        )
+    )
+
+    response = await hybrid_api_client.post(
+        "/api/v1/hybrid-review",
+        json={
+            "code": "const value = 1;\nconsole.log(value);\n",
+            "language": "javascript",
+            "filename": "main.js",
+        },
+    )
+
+    assert response.status_code == 200
+    pattern_finding = next(
+        finding
+        for finding in response.json()["findings"]
+        if finding["error_code"] == "ML_QUAL001"
+    )
+    assert pattern_finding["confirmed"] is False
+    assert pattern_finding["ai_verification"] == "Potential Risk"
+
 async def test_hybrid_applies_multiline_replacements_for_every_language(
     hybrid_api_client: httpx.AsyncClient,
     mock_openai_sdk: MagicMock,

@@ -114,7 +114,7 @@ class HybridFinding(BaseModel):
     why_replacement_is_better: str | None = None
     confirmed: bool
     ai_verification: Literal[
-        "Confirmed", "Disputed", "Not Assessed", "AI Suggestion"
+        "Confirmed", "Disputed", "Not Assessed", "AI Suggestion", "Potential Risk"
     ]
     disagreement_note: str | None = None
 

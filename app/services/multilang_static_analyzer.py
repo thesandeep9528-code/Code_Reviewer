@@ -4,6 +4,7 @@ import re
 
 from app.schemas.review import IssueSeverity
 from app.schemas.static_analysis import StaticFinding
+from app.services.language_detection import mask_comments, parse_source
 
 _SECRET_PATTERN = re.compile(
     r"""(?i)(api_key|apikey|secret|password|passwd|token)\s*[:=]\s*["'][^"']{4,}["']"""
@@ -60,13 +61,15 @@ class MultiLangPatternAnalyzer:
             return False, []
 
         findings: list[StaticFinding] = []
-        lines = code.splitlines()
+        syntax_valid, syntax_error_line = parse_source(code, language)
+        code_without_comments = mask_comments(code, language)
+        lines = code_without_comments.splitlines()
 
         for lineno, line in enumerate(lines, start=1):
             if _SECRET_PATTERN.search(line):
                 findings.append(
                     StaticFinding(
-                        tool="ast",
+                        tool="pattern",
                         category="Security",
                         severity=IssueSeverity.HIGH,
                         line_number=lineno,
@@ -79,7 +82,7 @@ class MultiLangPatternAnalyzer:
             if sink_rule and sink_rule[0].search(line):
                 findings.append(
                     StaticFinding(
-                        tool="ast",
+                        tool="pattern",
                         category="Security",
                         severity=IssueSeverity.HIGH,
                         line_number=lineno,
@@ -91,7 +94,7 @@ class MultiLangPatternAnalyzer:
             if _DEBUG_PATTERN.search(line):
                 findings.append(
                     StaticFinding(
-                        tool="ast",
+                        tool="pattern",
                         category="Code Quality",
                         severity=IssueSeverity.LOW,
                         line_number=lineno,
@@ -103,7 +106,7 @@ class MultiLangPatternAnalyzer:
             if len(line) > 120:
                 findings.append(
                     StaticFinding(
-                        tool="ast",
+                        tool="pattern",
                         category="Readability",
                         severity=IssueSeverity.LOW,
                         line_number=lineno,
@@ -115,7 +118,7 @@ class MultiLangPatternAnalyzer:
             if _SQL_CONCAT_PATTERN.search(line):
                 findings.append(
                     StaticFinding(
-                        tool="ast",
+                        tool="pattern",
                         category="Security",
                         severity=IssueSeverity.HIGH,
                         line_number=lineno,
@@ -127,7 +130,7 @@ class MultiLangPatternAnalyzer:
             if language in {"javascript", "typescript"} and _LOOSE_EQ_PATTERN.search(line):
                 findings.append(
                     StaticFinding(
-                        tool="ast",
+                        tool="pattern",
                         category="Logical Bug",
                         severity=IssueSeverity.LOW,
                         line_number=lineno,
@@ -139,7 +142,7 @@ class MultiLangPatternAnalyzer:
             if _ZERO_DIV_PATTERN.search(line):
                 findings.append(
                     StaticFinding(
-                        tool="ast",
+                        tool="pattern",
                         category="Edge Case",
                         severity=IssueSeverity.HIGH,
                         line_number=lineno,
@@ -148,11 +151,11 @@ class MultiLangPatternAnalyzer:
                     )
                 )
 
-        for match in _EMPTY_CATCH_PATTERN.finditer(code):
-            lineno = code[: match.start()].count("\n") + 1
+        for match in _EMPTY_CATCH_PATTERN.finditer(code_without_comments):
+            lineno = code_without_comments[: match.start()].count("\n") + 1
             findings.append(
                 StaticFinding(
-                    tool="ast",
+                    tool="pattern",
                     category="Code Quality",
                     severity=IssueSeverity.MEDIUM,
                     line_number=lineno,
@@ -161,31 +164,16 @@ class MultiLangPatternAnalyzer:
                 )
             )
 
-        balanced = self._check_brace_balance(code)
-        if not balanced:
+        if not syntax_valid:
             findings.append(
                 StaticFinding(
-                    tool="ast",
+                    tool="parser",
                     category="Syntax Error",
                     severity=IssueSeverity.HIGH,
-                    line_number=None,
+                    line_number=syntax_error_line,
                     error_code="ML_SYN001",
-                    description="Unbalanced braces/parentheses/brackets detected.",
+                    description="Tree-sitter found a syntax error in the submitted source.",
                 )
             )
 
-        return balanced, findings
-
-    @staticmethod
-    def _check_brace_balance(code: str) -> bool:
-        pairs = {")": "(", "}": "{", "]": "["}
-        opens = set(pairs.values())
-        stack: list[str] = []
-        for ch in code:
-            if ch in opens:
-                stack.append(ch)
-            elif ch in pairs:
-                if not stack or stack[-1] != pairs[ch]:
-                    return False
-                stack.pop()
-        return len(stack) == 0
+        return syntax_valid, findings

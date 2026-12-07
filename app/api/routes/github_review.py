@@ -8,6 +8,8 @@ from app.schemas.github_review import (
     GitHubCommitResponse,
     GitHubFilesRequest,
     GitHubFilesResponse,
+    GitHubInspectRequest,
+    GitHubInspectResponse,
     GitHubReviewRequest,
     GitHubReviewResponse,
 )
@@ -21,24 +23,38 @@ router = APIRouter(prefix="/api/v1", tags=["github-review"])
     "/github-review/files",
     response_model=GitHubFilesResponse,
     status_code=status.HTTP_200_OK,
-    summary="List supported Python files in a public GitHub repository",
+    summary="List supported source files in a public GitHub repository",
 )
 async def github_list_files(
     payload: GitHubFilesRequest,
     service: GitHubReviewService = Depends(get_github_review_service),
 ) -> GitHubFilesResponse:
-    """Fetch repository metadata and supported Python file paths for selection."""
+    """Fetch repository metadata and supported source paths for selection."""
     return await service.list_repository_files(payload)
+
+
+@router.post(
+    "/github-review/inspect",
+    response_model=GitHubInspectResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Inspect selected GitHub files before review",
+)
+async def github_inspect_files(
+    payload: GitHubInspectRequest,
+    service: GitHubReviewService = Depends(get_github_review_service),
+) -> GitHubInspectResponse:
+    """Fetch selected source files and detect their languages before review."""
+    return await service.inspect_repository_files(payload)
 
 
 @router.post(
     "/github-review",
     response_model=GitHubReviewResponse,
     status_code=status.HTTP_200_OK,
-    summary="Review Python files in a public GitHub repository",
+    summary="Review supported-language files in a public GitHub repository",
     description=(
         "Fetches public repository metadata and file tree via GitHub REST API, "
-        "filters supported Python files, and runs the hybrid review engine on "
+        "filters supported-language files, and runs the hybrid review engine on "
         "selected files without executing repository code."
     ),
 )

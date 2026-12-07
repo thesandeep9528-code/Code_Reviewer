@@ -16,8 +16,11 @@ from app.schemas.github_review import (
     FileReviewResult,
     GitHubCommitRequest,
     GitHubCommitResponse,
+    GitHubFileInspection,
     GitHubFilesRequest,
     GitHubFilesResponse,
+    GitHubInspectRequest,
+    GitHubInspectResponse,
     GitHubReviewRequest,
     GitHubReviewResponse,
     ProblematicFileSummary,
@@ -28,6 +31,7 @@ from app.schemas.hybrid_review import HybridReviewRequest
 from app.schemas.review import IssueSeverity
 from app.services.github_client import GitHubClient
 from app.services.hybrid_review_service import HybridReviewService
+from app.services.language_detection import detect_source_language, suggest_filename
 
 logger = logging.getLogger(__name__)
 
@@ -77,7 +81,7 @@ class GitHubReviewService:
     async def list_repository_files(
         self, request: GitHubFilesRequest
     ) -> GitHubFilesResponse:
-        """Fetch repository metadata and return filtered supported Python files."""
+        """Fetch repository metadata and return filtered supported source files."""
         owner, repo_name = parse_github_repo_url(request.repo_url)
         repo_info = await self._github_client.fetch_repository_info(owner, repo_name)
         raw_tree = await self._github_client.fetch_file_tree(
@@ -91,6 +95,64 @@ class GitHubReviewService:
             supported_files=supported_paths,
             max_selectable_files=self._settings.github_max_files,
         )
+
+    async def inspect_repository_files(
+        self, request: GitHubInspectRequest
+    ) -> GitHubInspectResponse:
+        """Fetch selected GitHub sources and inspect their language before review."""
+        owner, repo_name = parse_github_repo_url(request.repo_url)
+        repo_info = await self._github_client.fetch_repository_info(owner, repo_name)
+        raw_tree = await self._github_client.fetch_file_tree(
+            owner, repo_name, repo_info.default_branch
+        )
+        supported_entries, skipped_files = self._filter_tree(raw_tree)
+        supported_paths = [path for path, _ in supported_entries]
+        selected_paths = self._select_files(
+            supported_paths=supported_paths,
+            selected_files=request.selected_files,
+            skipped_files=skipped_files,
+        )
+        semaphore = asyncio.Semaphore(6)
+
+        async def inspect_file(file_path: str) -> GitHubFileInspection:
+            async with semaphore:
+                content = await self._github_client.fetch_file_content(
+                    owner, repo_name, repo_info.default_branch, file_path
+                )
+            if not content.strip():
+                raise GitHubInvalidSelectionError(
+                    f"Selected file '{file_path}' is empty and cannot be reviewed."
+                )
+            if len(content) > self._settings.max_code_length:
+                raise GitHubInvalidSelectionError(
+                    f"Selected file '{file_path}' exceeds max_code_length "
+                    f"({self._settings.max_code_length})."
+                )
+
+            detection = detect_source_language(content, file_path)
+            suggested_language = (
+                detection.detected_language or detection.extension_language
+            )
+            basename = PurePosixPath(file_path).name
+            suggested_name = (
+                suggest_filename(basename, suggested_language)
+                if suggested_language
+                else basename
+            )
+            return GitHubFileInspection(
+                file_path=file_path,
+                extension_language=detection.extension_language,
+                detected_language=detection.detected_language,
+                parser_candidates=list(detection.parser_candidates),
+                syntax_valid=detection.syntax_valid,
+                syntax_error_line=detection.syntax_error_line,
+                suggested_filename=suggested_name,
+            )
+
+        inspections = await asyncio.gather(
+            *(inspect_file(path) for path in selected_paths)
+        )
+        return GitHubInspectResponse(repository=repo_info, files=inspections)
 
     async def commit_file_fix(
         self, request: GitHubCommitRequest
@@ -124,7 +186,7 @@ class GitHubReviewService:
     async def review_repository(
         self, request: GitHubReviewRequest
     ) -> GitHubReviewResponse:
-        """Fetch repository tree, filter supported Python files, and review selected files."""
+        """Fetch repository tree, filter supported files, and review selections."""
         owner, repo_name = parse_github_repo_url(request.repo_url)
         repo_info = await self._github_client.fetch_repository_info(owner, repo_name)
         raw_tree = await self._github_client.fetch_file_tree(
@@ -143,12 +205,10 @@ class GitHubReviewService:
 
         semaphore = asyncio.Semaphore(6)
 
-        async def _review_single_file(
-            file_path: str,
-        ) -> FileReviewResult | None:
+        async def _fetch_single_file(file_path: str) -> tuple[str, str | None]:
             async with semaphore:
                 try:
-                    content = await self._github_client.fetch_file_content(
+                    return file_path, await self._github_client.fetch_file_content(
                         owner, repo_name, repo_info.default_branch, file_path
                     )
                 except (GitHubRepositoryNotFoundError, GitHubServiceError) as exc:
@@ -158,33 +218,82 @@ class GitHubReviewService:
                     skipped_files.append(
                         SkippedFile(file_path=file_path, reason=exc.message)
                     )
-                    return None
+                    return file_path, None
 
-                if not content.strip():
-                    skipped_files.append(
-                        SkippedFile(file_path=file_path, reason="Empty source file.")
+        fetched_files = await asyncio.gather(
+            *(_fetch_single_file(path) for path in files_to_review)
+        )
+        review_inputs: list[tuple[str, str, str, str]] = []
+        for file_path, content in fetched_files:
+            if content is None:
+                continue
+            if not content.strip():
+                skipped_files.append(
+                    SkippedFile(file_path=file_path, reason="Empty source file.")
+                )
+                continue
+            if len(content) > self._settings.max_code_length:
+                skipped_files.append(
+                    SkippedFile(
+                        file_path=file_path,
+                        reason=f"File character length exceeds max_code_length ({self._settings.max_code_length}).",
                     )
-                    return None
+                )
+                continue
 
-                if len(content) > self._settings.max_code_length:
-                    skipped_files.append(
-                        SkippedFile(
-                            file_path=file_path,
-                            reason=f"File character length exceeds max_code_length ({self._settings.max_code_length}).",
-                        )
+            detection = detect_source_language(content, file_path)
+            requested_language = request.review_languages.get(file_path)
+            if (
+                requested_language
+                and detection.detected_language
+                and requested_language != detection.detected_language
+            ):
+                raise GitHubInvalidSelectionError(
+                    f"Language selection for '{file_path}' is "
+                    f"{requested_language}, but its contents parse as "
+                    f"{detection.detected_language}. Resolve the mismatch before review."
+                )
+            language = (
+                requested_language
+                or detection.detected_language
+                or detection.extension_language
+            )
+            if language is None:
+                skipped_files.append(
+                    SkippedFile(
+                        file_path=file_path,
+                        reason="Could not determine a supported programming language.",
                     )
-                    return None
+                )
+                continue
+            review_filename = request.renamed_files.get(file_path, file_path)
+            if (
+                file_path in request.renamed_files
+                and detect_language_from_path(review_filename) != language
+            ):
+                raise GitHubInvalidSelectionError(
+                    f"Review filename '{review_filename}' must use the extension "
+                    f"for the selected {language} language."
+                )
+            review_inputs.append(
+                (file_path, content, language, review_filename)
+            )
 
-                detected_lang = detect_language_from_path(file_path) or "python"
+        async def _review_single_file(
+            file_path: str, content: str, language: str, review_filename: str
+        ) -> FileReviewResult:
+            async with semaphore:
                 review = await self._hybrid_review_service.review_code(
                     HybridReviewRequest(
                         code=content,
-                        language=detected_lang,
-                        filename=file_path,
+                        language=language,
+                        filename=review_filename,
                     )
                 )
                 return FileReviewResult(
                     file_path=file_path,
+                    review_filename=review_filename,
+                    review_language=language,
                     size_bytes=size_by_path.get(
                         file_path, len(content.encode("utf-8"))
                     ),
@@ -192,7 +301,10 @@ class GitHubReviewService:
                 )
 
         gathered = await asyncio.gather(
-            *(_review_single_file(fp) for fp in files_to_review)
+            *(
+                _review_single_file(path, content, language, review_filename)
+                for path, content, language, review_filename in review_inputs
+            )
         )
         file_results: list[FileReviewResult] = [
             item for item in gathered if item is not None
@@ -208,7 +320,7 @@ class GitHubReviewService:
     def _filter_tree(
         self, raw_tree: list[dict[str, object]]
     ) -> tuple[list[tuple[str, int]], list[SkippedFile]]:
-        """Identify supported Python files while ignoring caches, venvs, binaries, and large generated files."""
+        """Identify supported source files while ignoring caches, binaries, and generated files."""
         supported: list[tuple[str, int]] = []
         skipped: list[SkippedFile] = []
 
@@ -271,7 +383,7 @@ class GitHubReviewService:
             invalid = [path for path in deduped if path not in supported_set]
             if invalid:
                 raise GitHubInvalidSelectionError(
-                    f"Unsupported or missing Python file(s) in selection: {', '.join(invalid)}"
+                    f"Unsupported or missing source file(s) in selection: {', '.join(invalid)}"
                 )
             return deduped
 
@@ -343,7 +455,7 @@ class GitHubReviewService:
             overall_score = 100
 
         summary = (
-            f"Analyzed {len(file_results)} of {len(supported_paths)} supported Python file(s) "
+            f"Analyzed {len(file_results)} of {len(supported_paths)} supported source file(s) "
             f"in {repo_info.full_name} (branch '{repo_info.default_branch}'). "
             f"Detected {total_findings} total finding(s) with an overall quality score of {overall_score}/100."
         )

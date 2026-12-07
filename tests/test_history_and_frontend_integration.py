@@ -454,7 +454,7 @@ async def test_github_list_files_endpoint_and_history(
     test_settings: Settings,
     mock_openai_sdk: MagicMock,
 ) -> None:
-    """POST /api/v1/github-review/files lists supported Python files and repo review saves to history."""
+    """GitHub source inspection and repository review save to history."""
     routes: dict[str, tuple[int, dict[str, object], dict[str, str] | None]] = {}
 
     def handler(request: httpx.Request) -> httpx.Response:
@@ -491,8 +491,18 @@ async def test_github_list_files_endpoint_and_history(
             {
                 "tree": [
                     {"path": "main.py", "type": "blob", "size": 50},
+                    {"path": "web.py", "type": "blob", "size": 60},
                     {"path": "README.md", "type": "blob", "size": 40},
                 ]
+            },
+            None,
+        )
+        routes["https://api.github.com/repos/octocat/demo/contents/web.py?ref=main"] = (
+            200,
+            {
+                "type": "file",
+                "encoding": "base64",
+                "content": _b64("function render() { return 1; }\n"),
             },
             None,
         )
@@ -511,13 +521,45 @@ async def test_github_list_files_endpoint_and_history(
             json={"repo_url": "https://github.com/octocat/demo"},
         )
         assert files_resp.status_code == 200
-        assert files_resp.json()["supported_files"] == ["main.py"]
+        assert files_resp.json()["supported_files"] == ["main.py", "web.py"]
+
+        inspect_resp = await client.post(
+            "/api/v1/github-review/inspect",
+            json={
+                "repo_url": "https://github.com/octocat/demo",
+                "selected_files": ["web.py"],
+            },
+        )
+        assert inspect_resp.status_code == 200
+        inspected_file = inspect_resp.json()["files"][0]
+        assert inspected_file["detected_language"] == "javascript"
+        assert inspected_file["extension_language"] == "python"
+        assert inspected_file["suggested_filename"] == "web.js"
+
+        mismatch_resp = await client.post(
+            "/api/v1/github-review",
+            json={
+                "repo_url": "https://github.com/octocat/demo",
+                "selected_files": ["web.py"],
+                "review_languages": {"web.py": "python"},
+            },
+        )
+        assert mismatch_resp.status_code == 422
 
         repo_resp = await client.post(
             "/api/v1/github-review",
-            json={"repo_url": "https://github.com/octocat/demo", "selected_files": ["main.py"]},
+            json={
+                "repo_url": "https://github.com/octocat/demo",
+                "selected_files": ["web.py"],
+                "review_languages": {"web.py": "javascript"},
+                "renamed_files": {"web.py": "web.js"},
+            },
         )
         assert repo_resp.status_code == 200
+        reviewed_file = repo_resp.json()["file_results"][0]
+        assert reviewed_file["file_path"] == "web.py"
+        assert reviewed_file["review_filename"] == "web.js"
+        assert reviewed_file["review_language"] == "javascript"
 
         hist_resp = await client.get("/api/v1/history")
         assert hist_resp.status_code == 200

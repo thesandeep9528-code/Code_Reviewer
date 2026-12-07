@@ -12,8 +12,10 @@ _SEVERITY_RANK: dict[IssueSeverity, int] = {
 
 _TOOL_PRIORITY: dict[str, int] = {
     "bandit": 0,
-    "ast": 1,
-    "pylint": 2,
+    "parser": 1,
+    "ast": 2,
+    "pylint": 3,
+    "pattern": 4,
 }
 
 # Canonical concept keys for cross-tool deduplication on the same line.
@@ -38,7 +40,7 @@ _CODE_TO_CONCEPT: dict[str, str] = {
 
 
 class FindingNormalizer:
-    """Combines, deduplicates, and sorts findings from Pylint, Bandit, and AST."""
+    """Combines and deduplicates findings from static analysis layers."""
 
     def normalize(self, findings: list[StaticFinding]) -> list[StaticFinding]:
         """Deduplicate overlapping findings and sort deterministically."""

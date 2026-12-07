@@ -5,6 +5,7 @@ from urllib.parse import urlparse
 
 from pydantic import BaseModel, Field, field_validator
 
+from app.core.languages import normalize_language
 from app.schemas.hybrid_review import HybridReviewResponse
 
 _SEGMENT_RE = re.compile(r"^[A-Za-z0-9._-]+$")
@@ -39,7 +40,7 @@ def parse_github_repo_url(url: str) -> tuple[str, str]:
 
 
 class GitHubFilesRequest(BaseModel):
-    """Input payload for listing supported Python files in a public GitHub repo."""
+    """Input payload for listing supported source files in a public GitHub repo."""
 
     repo_url: str = Field(
         ...,
@@ -67,7 +68,7 @@ class RepositoryInfo(BaseModel):
 
 
 class GitHubFilesResponse(BaseModel):
-    """Supported Python files discovered in a public GitHub repository."""
+    """Supported source files discovered in a public GitHub repository."""
 
     repository: RepositoryInfo
     total_supported_files: int = Field(ge=0)
@@ -84,8 +85,10 @@ class GitHubReviewRequest(BaseModel):
     )
     selected_files: list[str] | None = Field(
         default=None,
-        description="Optional list of relative Python file paths to review.",
+        description="Optional list of relative supported-language file paths to review.",
     )
+    review_languages: dict[str, str] = Field(default_factory=dict)
+    renamed_files: dict[str, str] = Field(default_factory=dict)
 
     @field_validator("repo_url")
     @classmethod
@@ -111,6 +114,57 @@ class GitHubReviewRequest(BaseModel):
         return cleaned
 
 
+    @field_validator("review_languages")
+    @classmethod
+    def normalize_review_languages(cls, value: dict[str, str]) -> dict[str, str]:
+        """Normalize per-file language selections."""
+        return {path.strip(): normalize_language(language) for path, language in value.items()}
+
+    @field_validator("renamed_files")
+    @classmethod
+    def validate_renamed_files(cls, value: dict[str, str]) -> dict[str, str]:
+        """Accept only simple new basenames, never GitHub paths or traversal."""
+        cleaned: dict[str, str] = {}
+        for path, filename in value.items():
+            name = filename.strip()
+            if (
+                not path.strip()
+                or not name
+                or name in {".", ".."}
+                or "/" in name
+                or "\\" in name
+                or any(ord(char) < 32 for char in name)
+            ):
+                raise ValueError("Renamed file values must be safe base filenames.")
+            cleaned[path.strip()] = name
+        return cleaned
+
+
+class GitHubInspectRequest(GitHubReviewRequest):
+    """Request content-level language inspection for selected repository files."""
+
+    selected_files: list[str] = Field(..., min_length=1)
+
+
+class GitHubFileInspection(BaseModel):
+    """Content and extension language evidence for a GitHub file."""
+
+    file_path: str
+    extension_language: str | None = None
+    detected_language: str | None = None
+    parser_candidates: list[str] = Field(default_factory=list)
+    syntax_valid: bool | None = None
+    syntax_error_line: int | None = None
+    suggested_filename: str
+
+
+class GitHubInspectResponse(BaseModel):
+    """Parser-based language inspection results for selected GitHub files."""
+
+    repository: RepositoryInfo
+    files: list[GitHubFileInspection] = Field(default_factory=list)
+
+
 class SkippedFile(BaseModel):
     """Represents a file skipped due to size, binary content, or fetch failure."""
 
@@ -122,6 +176,8 @@ class FileReviewResult(BaseModel):
     """Consolidated hybrid review result for a single repository file."""
 
     file_path: str
+    review_filename: str | None = None
+    review_language: str | None = None
     size_bytes: int = Field(ge=0)
     review: HybridReviewResponse
 

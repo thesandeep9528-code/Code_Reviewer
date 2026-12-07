@@ -50,7 +50,7 @@ class StaticFinding(BaseModel):
     """Normalized finding produced by a deterministic static analysis tool."""
 
     source: Literal["static"] = "static"
-    tool: Literal["pylint", "bandit", "ast"]
+    tool: Literal["pylint", "bandit", "ast", "parser", "pattern"]
     category: str = Field(..., min_length=1)
     severity: IssueSeverity
     line_number: int | None = Field(default=None, ge=1)
