@@ -165,3 +165,62 @@ def test_four_group_classification_and_no_line_length_style_noise() -> None:
     valid, findings = analyzer.analyze(long_js_line, "typescript")
     assert valid is True
     assert not any(f.error_code == "ML_QUAL002" for f in findings)
+
+
+async def test_security_fixes_mentioning_remove_and_patch_fallback_for_before_after(
+    test_settings: Settings, mock_openai_sdk: MagicMock
+) -> None:
+    """Genuine security/bug findings mentioning 'remove' and patch-based Before/After are preserved."""
+    sample_code = (
+        '"""Auth secret helper."""\n\n'
+        "def get_signing_key() -> str:\n"
+        '    """Return signing key."""\n'
+        '    secret = "hardcoded-dev-secret-1234"\n'
+        "    return secret\n"
+    )
+
+    mock_openai_sdk.chat.completions.create.return_value = make_chat_completion(
+        json.dumps(
+            {
+                "summary": "Found hardcoded secret in auth helper.",
+                "static_assessments": [],
+                "additional_findings": [
+                    {
+                        "severity": "Critical",
+                        "category": "Security",
+                        "line_number": 5,
+                        "original_code_snippet": '    secret = "hardcoded-dev-secret-1234"',
+                        "explanation": "Hardcoded secret in get_signing_key.",
+                        "why_is_it_wrong": "Secrets in source code can be leaked.",
+                        "suggested_fix": "Remove hardcoded secret and read it from os.environ.",
+                        "suggested_replacement_code": '    secret = os.environ["SIGNING_KEY"]',
+                        "why_replacement_is_better": "Loads secret securely from environment.",
+                    }
+                ],
+                "improved_code": "",
+            }
+        )
+    )
+
+    app = create_app()
+    hybrid_client = OpenAIHybridReviewClient(
+        settings=test_settings, client=mock_openai_sdk
+    )
+    app.dependency_overrides[get_settings] = lambda: test_settings
+    app.dependency_overrides[get_hybrid_llm_client] = lambda: hybrid_client
+
+    try:
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="http://test"
+        ) as client:
+            resp = await client.post(
+                "/api/v1/hybrid-review",
+                json={"code": sample_code, "language": "python", "filename": "auth_key.py"},
+            )
+            assert resp.status_code == 200
+            body = resp.json()
+            assert any("Hardcoded secret" in f["explanation"] for f in body["findings"])
+            assert 'os.environ["SIGNING_KEY"]' in body["improved_code"]
+            assert body["improved_code"] != body["original_code"]
+    finally:
+        app.dependency_overrides.clear()

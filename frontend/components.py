@@ -680,6 +680,16 @@ def render_side_by_side_comparison(
                             line_numbers=True,
                             wrap_lines=False,
                         )
+            else:
+                fix_notes = [f for f in findings if f.get("suggested_fix")]
+                if fix_notes:
+                    st.markdown("**Individual Fix Suggestions:**")
+                    for idx, item in enumerate(fix_notes, start=1):
+                        ln = item.get("line_number")
+                        lbl = f"Line {ln}" if ln is not None else f"Finding #{idx}"
+                        cat = str(item.get("category") or "Suggestion")
+                        fix_text = str(item.get("suggested_fix") or "").strip()
+                        st.markdown(f"- **{lbl} ({cat})**: {fix_text}")
             return
 
         improved_code = patch_preview

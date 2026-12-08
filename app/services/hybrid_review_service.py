@@ -464,7 +464,7 @@ class HybridReviewService:
     def _is_destructive_or_false_positive_ai_finding(
         ai_item: AIAdditionalFinding,
     ) -> bool:
-        """Reject AI findings that recommend deleting docs/comments/core helpers or flag style as bugs."""
+        """Reject only clearly destructive/style-only AI findings without suppressing real bugs or security fixes."""
         prose = " ".join(
             filter(
                 None,
@@ -477,42 +477,51 @@ class HybridReviewService:
         ).lower()
         snippet = (ai_item.original_code_snippet or "").strip()
         replacement = ai_item.suggested_replacement_code
+        group = classify_finding_group(ai_item.category)
 
-        # 1. Never flag docstrings, comments, or documentation as issues or suggest removing them.
-        if snippet and (
-            snippet.startswith(('"""', "'''", "#", "//", "/*", "*"))
-            or (
-                ('"""' in snippet or "'''" in snippet)
-                and "def " not in snippet
-                and "class " not in snippet
-            )
-        ):
-            if any(
-                kw in prose
-                for kw in ("remove", "delete", "unused", "unnecessary", "docstring", "comment")
-            ):
-                return True
-
-        # 2. Never recommend deleting docstrings, comments, or essential utility/security functions.
-        deletes_code = replacement is not None and replacement.strip() == ""
-        recommends_deletion = bool(
-            re.search(
-                r"\b(remove|delete|drop|strip)\b[^.]{0,40}\b(docstring|comment|documentation|function|helper|method|utility|database|auth|password|hash|secret|file)",
-                prose,
+        # Never suppress Security Vulnerabilities, Actual Bugs, or Performance Issues
+        # unless the finding is purely about deleting/complaining about a docstring or comment.
+        is_pure_comment_or_docstring_snippet = bool(
+            snippet
+            and (
+                snippet.startswith(('"""', "'''", "#", "//", "/*", "*"))
+                or (
+                    ('"""' in snippet or "'''" in snippet)
+                    and "def " not in snippet
+                    and "class " not in snippet
+                )
             )
         )
+        if is_pure_comment_or_docstring_snippet and any(
+            kw in prose
+            for kw in ("remove", "delete", "unused", "unnecessary", "docstring", "comment")
+        ):
+            return True
+
+        # Reject findings that explicitly tell the user to delete a whole function/helper/docstring/comment
+        # (unless it is a genuine unused import/variable or a security fix replacing an unsafe line).
+        deletes_code = replacement is not None and replacement.strip() == ""
         if deletes_code and snippet:
             is_function_or_doc = bool(
-                re.search(r"\b(def |async def |class |function |fn |func )\b", snippet)
-                or snippet.startswith(('"""', "'''", "#", "//", "/*"))
+                re.search(r"^\s*(?:async\s+def|def|class|function|fn|func)\b", snippet)
+                or is_pure_comment_or_docstring_snippet
             )
             if is_function_or_doc:
                 return True
-        if recommends_deletion and "unused import" not in prose and "unused variable" not in prose:
-            return True
 
-        # 3. Never allow pure style preferences to be reported as Actual Bugs.
-        group = classify_finding_group(ai_item.category)
+        if group == "Code Quality / Suggestions" and (
+            replacement is None or replacement.strip() == ""
+        ):
+            recommends_deleting_target = bool(
+                re.search(
+                    r"\b(remove|delete|drop)\s+(?:the\s+|this\s+)?(docstring|comment|documentation|helper function|utility function|database helper|auth function|password hashing|file-handling function)\b",
+                    prose,
+                )
+            )
+            if recommends_deleting_target and "unused import" not in prose and "unused variable" not in prose:
+                return True
+
+        # Never allow pure style preferences to be reported as Actual Bugs.
         if group == "Actual Bugs" and re.search(
             r"\b(missing docstring|line length|line exceeds|naming convention|formatting|whitespace|style preference)\b",
             prose,
@@ -523,17 +532,26 @@ class HybridReviewService:
 
     @staticmethod
     def _is_destructive_improved_code(original: str, improved: str) -> bool:
-        """Detect when AI improved_code stripped significant legitimate code or docstrings."""
+        """Detect when AI improved_code stripped entire functions/classes or wiped out docstrings."""
         orig_lines = [line for line in original.splitlines() if line.strip()]
         imp_lines = [line for line in improved.splitlines() if line.strip()]
         if not orig_lines or not imp_lines:
             return False
-        if len(orig_lines) >= 6 and len(imp_lines) < len(orig_lines) * 0.65:
+
+        # Reject only if function/class definitions were dropped without replacement
+        orig_defs = len(re.findall(r"^\s*(?:async\s+def|def|class)\s+\w+", original, re.MULTILINE))
+        imp_defs = len(re.findall(r"^\s*(?:async\s+def|def|class)\s+\w+", improved, re.MULTILINE))
+        if orig_defs >= 2 and imp_defs < orig_defs:
             return True
+
+        if len(orig_lines) >= 8 and len(imp_lines) < len(orig_lines) * 0.50:
+            return True
+
         orig_docs = original.count('"""') + original.count("'''")
         imp_docs = improved.count('"""') + improved.count("'''")
-        if orig_docs >= 2 and imp_docs < orig_docs:
+        if orig_docs >= 2 and imp_docs == 0:
             return True
+
         return False
 
     @staticmethod
