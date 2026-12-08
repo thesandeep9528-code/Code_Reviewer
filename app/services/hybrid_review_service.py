@@ -173,6 +173,19 @@ class HybridReviewService:
             )
             if suggested_code is not None:
                 improved_code = suggested_code
+            elif any(
+                isinstance(f.suggested_replacement_code, str)
+                and f.suggested_replacement_code.strip()
+                != (f.original_code_snippet or "").strip()
+                for f in merged_findings
+            ):
+                logger.warning(
+                    "Corrected code matched original code despite valid replacement findings (filename=%s).",
+                    request.filename or "<none>",
+                )
+                limitations.append(
+                    "Full corrected file could not be assembled from unanchored or conflicting line ranges; inspect individual suggested fixes."
+                )
 
         return HybridReviewResponse(
             summary=summary,

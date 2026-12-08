@@ -224,3 +224,94 @@ async def test_security_fixes_mentioning_remove_and_patch_fallback_for_before_af
             assert body["improved_code"] != body["original_code"]
     finally:
         app.dependency_overrides.clear()
+
+
+def test_build_suggested_code_handles_indentation_and_overlapping_findings() -> None:
+    """Whitespace-stripped snippets, base indentation, and overlapping findings still yield corrected code."""
+    from app.services.finding_enrichment import build_suggested_code
+
+    source = (
+        "def divide(a, b):\n"
+        "    result = a / b\n"
+        "    return result\n"
+    )
+    findings = [
+        {
+            "line_number": 2,
+            "end_line_number": 2,
+            "original_code_snippet": "result = a / b",
+            "suggested_replacement_code": "if b == 0: raise ValueError('zero')\n    result = a / b",
+        },
+        {
+            "line_number": 2,
+            "end_line_number": 2,
+            "original_code_snippet": "    result = a / b",
+            "suggested_replacement_code": "result = a / (b or 1)",
+        },
+    ]
+    corrected = build_suggested_code(source, findings)
+    assert corrected is not None
+    assert corrected != source
+    assert "    if b == 0:" in corrected
+
+
+def test_diff_viewer_renders_red_green_side_by_side_and_no_silent_duplicate(
+    monkeypatch: object,
+) -> None:
+    """Diff viewer renders red/green '-' and '+' rows for all languages and warns if unfixable."""
+    import streamlit as st
+    from app.core.languages import SUPPORTED_LANGUAGES
+    from frontend.components import render_side_by_side_comparison
+
+    rendered_html: list[str] = []
+    warnings: list[str] = []
+    markdowns: list[str] = []
+    codes: list[str] = []
+
+    monkeypatch.setattr(  # type: ignore[attr-defined]
+        "frontend.components.components.html",
+        lambda body, **kw: rendered_html.append(str(body)),
+    )
+    monkeypatch.setattr(st, "markdown", lambda body, **kw: markdowns.append(str(body)))
+    monkeypatch.setattr(st, "caption", lambda *a, **kw: None)
+    monkeypatch.setattr(st, "warning", lambda msg, **kw: warnings.append(str(msg)))
+    monkeypatch.setattr(st, "info", lambda *a, **kw: None)
+    monkeypatch.setattr(st, "code", lambda text, **kw: codes.append(str(text)))
+    monkeypatch.setattr(st, "download_button", lambda *a, **kw: None)
+
+    for lang in SUPPORTED_LANGUAGES:
+        rendered_html.clear()
+        orig = "x = a / b\n"
+        findings = [
+            {
+                "line_number": 1,
+                "end_line_number": 1,
+                "severity": "High",
+                "original_code_snippet": "x = a / b",
+                "suggested_replacement_code": "x = a / safe_b",
+            }
+        ]
+        render_side_by_side_comparison(
+            original_code=orig,
+            improved_code=orig,
+            findings=findings,
+            language=lang,
+        )
+        html_out = "\n".join(rendered_html)
+        assert "diff-removed" in html_out
+        assert "diff-added" in html_out
+        assert "safe_b" in html_out
+
+    # When no valid replacement exists, never silently duplicate original code side-by-side
+    rendered_html.clear()
+    warnings.clear()
+    markdowns.clear()
+    render_side_by_side_comparison(
+        original_code="x = 1\n",
+        improved_code="x = 1\n",
+        findings=[{"line_number": 1, "category": "Logical Bug", "suggested_fix": "Use a constant."}],
+        language="python",
+    )
+    assert warnings
+    assert any("Use a constant." in m for m in markdowns)
+    assert not rendered_html

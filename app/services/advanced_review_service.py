@@ -142,7 +142,23 @@ class AdvancedReviewService:
                 request.code,
                 [finding.model_dump() for finding in merged_findings],
             )
-            suggested_code = patch_preview or request.code
+            if patch_preview is not None:
+                suggested_code = patch_preview
+            else:
+                suggested_code = request.code
+                if any(
+                    isinstance(f.suggested_replacement_code, str)
+                    and f.suggested_replacement_code.strip()
+                    != (f.original_code_snippet or "").strip()
+                    for f in merged_findings
+                ):
+                    logger.warning(
+                        "Advanced review corrected code matched original code despite valid replacement findings (filename=%s).",
+                        request.filename or "<none>",
+                    )
+                    limitations.append(
+                        "Full corrected file could not be assembled from unanchored or conflicting line ranges; inspect individual suggested fixes."
+                    )
         unified_diff = self._build_unified_diff(
             original_code=request.code,
             suggested_code=suggested_code,

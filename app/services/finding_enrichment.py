@@ -59,7 +59,8 @@ def validate_and_extract_snippet(
 
     source_lines = lines[line_number - 1 : resolved_end]
     if supplied_lines and source_lines != supplied_lines:
-        return None, None, None
+        if [l.strip() for l in source_lines] != [l.strip() for l in supplied_lines]:
+            return None, None, None
     snippet = "\n".join(source_lines)
     return line_number, resolved_end, snippet
 
@@ -100,14 +101,18 @@ def build_suggested_code(
 
         if valid_range:
             source_lines = original_lines[start - 1 : end]
-            if snippet_lines and source_lines != snippet_lines:
+            if snippet_lines and [l.strip() for l in source_lines] != [
+                l.strip() for l in snippet_lines
+            ]:
                 continue
         elif valid_start and end is None:
             inferred_end = start + len(snippet_lines) - 1 if snippet_lines else start
             if inferred_end > len(original_lines):
                 continue
             source_lines = original_lines[start - 1 : inferred_end]
-            if snippet_lines and source_lines != snippet_lines:
+            if snippet_lines and [l.strip() for l in source_lines] != [
+                l.strip() for l in snippet_lines
+            ]:
                 continue
             end = inferred_end
         else:
@@ -119,10 +124,35 @@ def build_suggested_code(
                 if original_lines[index : index + len(snippet_lines)] == snippet_lines
             ]
             if len(matches) != 1:
+                stripped_target = [l.strip() for l in snippet_lines]
+                matches = [
+                    index
+                    for index in range(len(original_lines) - len(snippet_lines) + 1)
+                    if [l.strip() for l in original_lines[index : index + len(snippet_lines)]]
+                    == stripped_target
+                ]
+            if len(matches) != 1:
                 continue
             start = matches[0] + 1
             end = start + len(snippet_lines) - 1
-            source_lines = snippet_lines
+            source_lines = original_lines[start - 1 : end]
+
+        if (
+            replacement_lines
+            and replacement_lines[0].strip()
+            and source_lines
+            and not replacement_lines[0].startswith((" ", "\t"))
+        ):
+            leading_ws = source_lines[0][
+                : len(source_lines[0]) - len(source_lines[0].lstrip(" \t"))
+            ]
+            if leading_ws:
+                replacement_lines = [
+                    f"{leading_ws}{line}"
+                    if line.strip() and not line.startswith((" ", "\t"))
+                    else line
+                    for line in replacement_lines
+                ]
 
         if source_lines == replacement_lines:
             continue
@@ -133,19 +163,13 @@ def build_suggested_code(
     if not patches:
         return None
 
-    patches.sort(key=lambda patch: patch[0])
+    patches.sort(key=lambda patch: (patch[0], patch[1] - patch[0]))
     unique_patches: list[tuple[int, int, list[str]]] = []
     for patch in patches:
-        if unique_patches and patch[:2] == unique_patches[-1][:2]:
-            if patch[2] != unique_patches[-1][2]:
-                return None
+        if unique_patches and patch[0] <= unique_patches[-1][1]:
+            # Skip overlapping/duplicate patches rather than discarding all valid fixes.
             continue
         unique_patches.append(patch)
-    if any(
-        current[0] <= previous[1]
-        for previous, current in zip(unique_patches, unique_patches[1:])
-    ):
-        return None
 
     preview_lines: list[str] = []
     next_line = 1

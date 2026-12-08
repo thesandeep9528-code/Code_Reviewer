@@ -636,15 +636,22 @@ def render_side_by_side_comparison(
     if not has_full_fix:
         patch_preview = _build_line_replacement_preview(original_code, findings)
         if patch_preview is None:
-            st.info(
-                "No complete corrected file or safely applicable replacement "
-                "suggestions were returned. Showing the original source only; "
-                "no correction has been inferred."
-            )
-            st.code(original_code, language=language, line_numbers=True, wrap_lines=False)
             snippets = [
                 f for f in findings if f.get("suggested_replacement_code")
             ]
+            fix_notes = [f for f in findings if f.get("suggested_fix")]
+            if snippets or fix_notes:
+                st.warning(
+                    "Corrected full file matches original or could not be automatically assembled from the detected line ranges. "
+                    "Showing the original source and individual suggested fixes below instead of duplicating identical code."
+                )
+            else:
+                st.info(
+                    "No complete corrected file or safely applicable replacement "
+                    "suggestions were returned. Showing the original source only; "
+                    "no correction has been inferred."
+                )
+            st.code(original_code, language=language, line_numbers=True, wrap_lines=False)
             if snippets:
                 original_lines = original_code.splitlines()
                 for idx, item in enumerate(snippets, start=1):
