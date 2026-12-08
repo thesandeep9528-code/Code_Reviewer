@@ -1,5 +1,6 @@
 """Content- and parser-based validation for supported source languages."""
 
+import ast
 from dataclasses import dataclass
 from pathlib import PurePosixPath
 import re
@@ -89,6 +90,68 @@ def mask_comments(code: str, language: str) -> str:
         else:
             nodes.extend(node.children)
     return source.decode("utf-8")
+
+
+def _blank_python_docstrings(code: str) -> str:
+    """Blank Python module, class, and function docstrings while preserving line numbers."""
+    try:
+        tree = ast.parse(code)
+    except SyntaxError:
+        return code
+
+    lines = code.splitlines(keepends=True)
+    line_starts: list[int] = []
+    offset = 0
+    for line in lines:
+        line_starts.append(offset)
+        offset += len(line.encode("utf-8"))
+
+    source = bytearray(code.encode("utf-8"))
+
+    def _blank_span(stmt: ast.stmt) -> None:
+        if (
+            isinstance(stmt, ast.Expr)
+            and isinstance(stmt.value, ast.Constant)
+            and isinstance(stmt.value.value, str)
+            and stmt.lineno >= 1
+            and stmt.end_lineno is not None
+            and stmt.end_col_offset is not None
+        ):
+            start_idx = line_starts[stmt.lineno - 1] + stmt.col_offset
+            end_idx = line_starts[stmt.end_lineno - 1] + stmt.end_col_offset
+            for idx in range(max(0, start_idx), min(len(source), end_idx)):
+                if source[idx] not in (10, 13):
+                    source[idx] = 32
+
+    if tree.body:
+        _blank_span(tree.body[0])
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)) and node.body:
+            _blank_span(node.body[0])
+
+    return source.decode("utf-8")
+
+
+def mask_documentation(code: str, language: str) -> str:
+    """Blank both comments and documentation blocks while preserving line numbers."""
+    masked = mask_comments(code, language)
+    if language == "python":
+        masked = _blank_python_docstrings(masked)
+    return masked
+
+
+def get_documentation_line_numbers(code: str, language: str) -> set[int]:
+    """Return 1-based line numbers that contain only comments or docstrings."""
+    if not code.strip():
+        return set()
+    masked = mask_documentation(code, language)
+    orig_lines = code.splitlines()
+    masked_lines = masked.splitlines()
+    doc_lines: set[int] = set()
+    for lineno, (orig, exec_only) in enumerate(zip(orig_lines, masked_lines), start=1):
+        if orig.strip() and not exec_only.strip():
+            doc_lines.add(lineno)
+    return doc_lines
 
 
 def detect_source_language(code: str, filename: str | None = None) -> LanguageDetection:

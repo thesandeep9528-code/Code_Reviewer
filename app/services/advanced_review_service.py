@@ -119,6 +119,7 @@ class AdvancedReviewService:
             ai_output=hybrid_ai_adapter,
             code=request.code,
             filename=request.filename,
+            language=request.language,
         )
 
         confirmed_issues = [f for f in merged_findings if f.confirmed]

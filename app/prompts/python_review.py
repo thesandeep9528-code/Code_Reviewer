@@ -1,6 +1,7 @@
 """System and user prompt builders for code review."""
 
 from app.core.languages import SUPPORTED_LANGUAGES
+from app.services.language_detection import mask_documentation
 
 PYTHON_REVIEW_SYSTEM_PROMPT = """You are a senior software engineer and security-focused code reviewer.
 Your task is to perform a thorough, honest static review of the submitted source code in the language named by the user, without executing it.
@@ -61,7 +62,10 @@ def format_code_with_line_numbers(code: str) -> str:
 def build_python_review_user_prompt(
     code: str, filename: str | None = None, language: str = "python"
 ) -> str:
-    """Build the user prompt containing optional filename metadata and numbered code."""
+    """Build the user prompt separating executable code from documentation context."""
+    numbered_executable = format_code_with_line_numbers(
+        mask_documentation(code, language)
+    )
     numbered_code = format_code_with_line_numbers(code)
     language_spec = SUPPORTED_LANGUAGES.get(language.lower())
     lang_label = language_spec.display_name if language_spec else language
@@ -71,5 +75,9 @@ def build_python_review_user_prompt(
     return (
         f"{header}.\n"
         "Line numbers are shown on the left for reference; do not include line numbers in improved_code.\n\n"
+        "Executable code only (comments & docstrings masked; analyze this for bugs, security, logic, and performance):\n"
+        f"```{language}\n{numbered_executable}\n```\n\n"
+        "Full source with documentation context (preserve all comments and docstrings in improved_code; "
+        "do not flag documentation lines unless they contain genuinely harmful or misleading content):\n"
         f"```{language}\n{numbered_code}\n```"
     )

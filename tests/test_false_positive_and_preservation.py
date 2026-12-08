@@ -315,3 +315,111 @@ def test_diff_viewer_renders_red_green_side_by_side_and_no_silent_duplicate(
     assert warnings
     assert any("Use a constant." in m for m in markdowns)
     assert not rendered_html
+
+
+def test_documentation_and_comments_ignored_while_executable_bugs_detected_all_languages() -> None:
+    """Comments and docstrings with bug-like examples are ignored across all 8 languages while real bugs are detected."""
+    from app.services.language_detection import get_documentation_line_numbers
+
+    samples: dict[str, tuple[str, int, int]] = {
+        "python": (
+            '"""Calculate ratio.\n\nExample: a / 0 or SELECT * FROM users + id\n"""\n'
+            "# x < 0 and x > 10\n"
+            "def ratio(a: float, b: float) -> float:\n"
+            '    """Return a divided by b."""\n'
+            "    return a / 0\n",
+            5,  # comment line
+            8,  # executable bug line
+        ),
+        "javascript": (
+            "// Example: eval(userInput) and 10 / 0\n"
+            "/* SELECT * FROM users + name */\n"
+            "function run(x) {\n"
+            "  return eval(x);\n"
+            "}\n",
+            1,
+            4,
+        ),
+        "typescript": (
+            "/** Example: eval(x) and a / 0 */\n"
+            "export function run(x: string): unknown {\n"
+            "  return eval(x);\n"
+            "}\n",
+            1,
+            3,
+        ),
+        "java": (
+            "/** Example: Runtime.getRuntime().exec(cmd) and 1 / 0 */\n"
+            "class App {\n"
+            "  int f() { return 10 / 0; }\n"
+            "}\n",
+            1,
+            3,
+        ),
+        "cpp": (
+            "// Example: strcpy(buf, src) and 1 / 0\n"
+            "int f() {\n"
+            "  return 10 / 0;\n"
+            "}\n",
+            1,
+            3,
+        ),
+        "c": (
+            "/* Example: gets(buf) and 1 / 0 */\n"
+            "int f(void) {\n"
+            "  return 10 / 0;\n"
+            "}\n",
+            1,
+            3,
+        ),
+        "go": (
+            "// Example: exec.Command(cmd) and 10 / 0\n"
+            "package main\n"
+            "func f() int {\n"
+            "  return 10 / 0\n"
+            "}\n",
+            1,
+            4,
+        ),
+        "rust": (
+            "/// Example: unsafe { ptr } and 10 / 0\n"
+            "fn f() -> i32 {\n"
+            "  10 / 0\n"
+            "}\n",
+            1,
+            3,
+        ),
+    }
+
+    analyzer = MultiLangPatternAnalyzer()
+    for lang, (code, doc_line, bug_line) in samples.items():
+        doc_lines = get_documentation_line_numbers(code, lang)
+        assert doc_line in doc_lines, f"Expected doc line {doc_line} for {lang}"
+        assert bug_line not in doc_lines, f"Executable line {bug_line} marked as doc for {lang}"
+
+        valid, findings = analyzer.analyze(code, lang)
+        assert valid is True, f"{lang} failed to parse"
+        finding_lines = {f.line_number for f in findings}
+        assert not (finding_lines & doc_lines), (
+            f"Documentation lines {doc_lines} should not be flagged for {lang}: {findings}"
+        )
+        assert bug_line in finding_lines, (
+            f"Executable bug on line {bug_line} was missed for {lang}: {findings}"
+        )
+
+
+def test_prompts_separate_executable_code_from_documentation() -> None:
+    """All review prompts include masked executable code alongside documentation context."""
+    from app.prompts.advanced_review import build_advanced_review_user_prompt
+    from app.prompts.hybrid_review import build_hybrid_review_user_prompt
+    from app.prompts.python_review import build_python_review_user_prompt
+
+    code = '"""Docstring."""\n# Comment\nx = 1 / 0\n'
+    for prompt in (
+        build_python_review_user_prompt(code, filename="demo.py", language="python"),
+        build_hybrid_review_user_prompt(code, static_findings=[], filename="demo.py", language="python"),
+        build_advanced_review_user_prompt(code, static_findings=[], filename="demo.py", language="python"),
+    ):
+        assert "Executable code only" in prompt
+        assert "Full source with documentation context" in prompt
+        assert "x = 1 / 0" in prompt

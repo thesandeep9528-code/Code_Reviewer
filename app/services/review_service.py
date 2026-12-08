@@ -13,6 +13,7 @@ from app.services.finding_enrichment import (
     build_suggested_code,
     validate_and_extract_snippet,
 )
+from app.services.language_detection import get_documentation_line_numbers
 from app.services.llm_client import CodeReviewLLMClient
 
 logger = logging.getLogger(__name__)
@@ -66,6 +67,8 @@ class ReviewService:
         )
 
         result.original_code = request.code
+        doc_lines = get_documentation_line_numbers(request.code, request.language)
+        filtered_issues = []
         for issue in result.issues:
             line, end_line, snippet = validate_and_extract_snippet(
                 code=request.code,
@@ -77,6 +80,16 @@ class ReviewService:
             issue.line_number = line
             issue.end_line_number = end_line
             issue.original_code_snippet = snippet
+            if (
+                line is not None
+                and doc_lines
+                and issue.category.value.lower() != "security"
+            ):
+                span_end = end_line or line
+                if all(ln in doc_lines for ln in range(line, span_end + 1)):
+                    continue
+            filtered_issues.append(issue)
+        result.issues = filtered_issues
 
         if not result.improved_code.strip() or (
             result.improved_code.strip() == request.code.strip()

@@ -5,6 +5,7 @@ import json
 from app.core.languages import SUPPORTED_LANGUAGES
 from app.prompts.python_review import format_code_with_line_numbers
 from app.schemas.static_analysis import StaticFinding
+from app.services.language_detection import mask_documentation
 
 ADVANCED_REVIEW_SYSTEM_PROMPT = """You are a principal software engineer conducting a deep, honest code review.
 You receive source code in the language named by the user (with 1-based line numbers) and deterministic static findings.
@@ -77,7 +78,10 @@ def build_advanced_review_user_prompt(
     filename: str | None = None,
     language: str = "python",
 ) -> str:
-    """Build user prompt with numbered code and serialized static findings."""
+    """Build user prompt separating executable code from documentation context."""
+    numbered_executable = format_code_with_line_numbers(
+        mask_documentation(code, language)
+    )
     numbered_code = format_code_with_line_numbers(code)
     language_spec = SUPPORTED_LANGUAGES.get(language.lower())
     lang_label = language_spec.display_name if language_spec else language
@@ -100,5 +104,9 @@ def build_advanced_review_user_prompt(
     return (
         f"{header}.\n\n"
         f"Deterministic static findings:\n```json\n{json.dumps(serialized, indent=2)}\n```\n\n"
-        f"Source code:\n```{language}\n{numbered_code}\n```"
+        f"Executable code only (comments & docstrings masked; analyze this for bugs, performance, duplication, and edge cases):\n"
+        f"```{language}\n{numbered_executable}\n```\n\n"
+        f"Full source with documentation context (preserve all comments and docstrings in improved_code; "
+        f"do not flag documentation lines unless they contain genuinely harmful or misleading content):\n"
+        f"```{language}\n{numbered_code}\n```"
     )

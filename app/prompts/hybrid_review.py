@@ -5,6 +5,7 @@ import json
 from app.core.languages import SUPPORTED_LANGUAGES
 from app.prompts.python_review import format_code_with_line_numbers
 from app.schemas.static_analysis import StaticFinding
+from app.services.language_detection import mask_documentation
 
 HYBRID_REVIEW_SYSTEM_PROMPT = """You are a senior software engineer performing a hybrid code review in the language named in the user message.
 You will receive source code (with 1-based line numbers) AND a list of deterministic static analysis findings.
@@ -67,7 +68,10 @@ def build_hybrid_review_user_prompt(
     filename: str | None = None,
     language: str = "python",
 ) -> str:
-    """Build user prompt containing line-numbered code and serialized static findings."""
+    """Build user prompt separating executable code from documentation context."""
+    numbered_executable = format_code_with_line_numbers(
+        mask_documentation(code, language)
+    )
     numbered_code = format_code_with_line_numbers(code)
     language_spec = SUPPORTED_LANGUAGES.get(language.lower())
     lang_label = language_spec.display_name if language_spec else language
@@ -90,5 +94,9 @@ def build_hybrid_review_user_prompt(
     return (
         f"{header}.\n\n"
         f"Static analysis findings:\n```json\n{json.dumps(serialized_findings, indent=2)}\n```\n\n"
-        f"Source code (1-based line numbers on the left):\n```{language}\n{numbered_code}\n```"
+        f"Executable code only (comments & docstrings masked; analyze this for bugs, security, logic, and performance):\n"
+        f"```{language}\n{numbered_executable}\n```\n\n"
+        f"Full source with documentation context (preserve all comments and docstrings in improved_code; "
+        f"do not flag documentation lines unless they contain genuinely harmful or misleading content):\n"
+        f"```{language}\n{numbered_code}\n```"
     )

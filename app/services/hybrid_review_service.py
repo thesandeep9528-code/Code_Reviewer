@@ -31,6 +31,7 @@ from app.services.finding_enrichment import (
 )
 from app.services.finding_normalizer import FindingNormalizer
 from app.services.hybrid_llm_client import HybridLLMProtocol
+from app.services.language_detection import get_documentation_line_numbers
 from app.services.scoring import compute_quality_score
 from app.services.static_analysis_service import StaticAnalysisService
 
@@ -146,6 +147,7 @@ class HybridReviewService:
             ai_output=ai_output,
             code=request.code,
             filename=request.filename,
+            language=request.language,
         )
 
         quality_score, score_breakdown = compute_quality_score(merged_findings)
@@ -213,6 +215,7 @@ class HybridReviewService:
         ai_output: HybridAIOutput | None,
         code: str | None = None,
         filename: str | None = None,
+        language: str = "python",
     ) -> list[HybridFinding]:
         """Combine static findings (never discarded) with deduplicated AI findings."""
         assessments = (
@@ -328,6 +331,8 @@ class HybridReviewService:
                 )
 
         if code is not None:
+            doc_lines = get_documentation_line_numbers(code, language)
+            filtered_consolidated: list[HybridFinding] = []
             for item in consolidated:
                 line, end_line, snippet = validate_and_extract_snippet(
                     code=code,
@@ -341,6 +346,12 @@ class HybridReviewService:
                 item.original_code_snippet = snippet
                 if item.line_number is None:
                     item.end_line_number = None
+                elif doc_lines and item.category.strip().lower() != "security":
+                    span_end = item.end_line_number or item.line_number
+                    if all(ln in doc_lines for ln in range(item.line_number, span_end + 1)):
+                        continue
+                filtered_consolidated.append(item)
+            consolidated = filtered_consolidated
 
         return sorted(
             consolidated,

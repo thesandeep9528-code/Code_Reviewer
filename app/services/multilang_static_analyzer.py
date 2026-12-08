@@ -6,8 +6,11 @@ from tree_sitter import Node
 
 from app.schemas.review import IssueSeverity
 from app.schemas.static_analysis import StaticFinding
-from app.services.language_detection import mask_comments, parse_source
-from app.services.language_detection import parse_source_tree
+from app.services.language_detection import (
+    mask_documentation,
+    parse_source,
+    parse_source_tree,
+)
 
 _SECRET_PATTERN = re.compile(
     r"""(?i)(api_key|apikey|secret|password|passwd|token)\s*[:=]\s*["'][^"']{4,}["']"""
@@ -99,8 +102,8 @@ class MultiLangPatternAnalyzer:
 
         findings: list[StaticFinding] = []
         syntax_valid, syntax_error_line = parse_source(code, language)
-        code_without_comments = mask_comments(code, language)
-        lines = code_without_comments.splitlines()
+        code_executable = mask_documentation(code, language)
+        lines = code_executable.splitlines()
 
         for lineno, line in enumerate(lines, start=1):
             if _SECRET_PATTERN.search(line):
@@ -176,8 +179,8 @@ class MultiLangPatternAnalyzer:
                     )
                 )
 
-        for match in _EMPTY_CATCH_PATTERN.finditer(code_without_comments):
-            lineno = code_without_comments[: match.start()].count("\n") + 1
+        for match in _EMPTY_CATCH_PATTERN.finditer(code_executable):
+            lineno = code_executable[: match.start()].count("\n") + 1
             findings.append(
                 StaticFinding(
                     tool="pattern",
@@ -189,10 +192,10 @@ class MultiLangPatternAnalyzer:
                 )
             )
 
-        findings.extend(self._detect_index_boundaries(code_without_comments, language))
-        findings.extend(self._detect_dynamic_divisors(code, language))
-        findings.extend(self._detect_contradictory_conditions(code, language))
-        findings.extend(self._detect_nested_loops(code, language))
+        findings.extend(self._detect_index_boundaries(code_executable, language))
+        findings.extend(self._detect_dynamic_divisors(code_executable, language))
+        findings.extend(self._detect_contradictory_conditions(code_executable, language))
+        findings.extend(self._detect_nested_loops(code_executable, language))
 
         if not syntax_valid:
             findings.append(
