@@ -76,6 +76,9 @@ async def test_hybrid_clean_code(
     assert body["total_findings"] == 0
     assert body["findings"] == []
     assert body["ai_analysis_status"] == "completed"
+    checks = {item["name"]: item for item in body["analysis_checks"]}
+    assert checks["syntax_parse"]["status"] == "completed"
+    assert checks["ai_deep_review"]["status"] == "completed"
     assert body["score_breakdown"]["base_score"] == 100
     assert len(body["analysis_limitations"]) >= 2
 
@@ -392,6 +395,77 @@ async def test_hybrid_overlapping_findings_deduplicated(
     assert body["findings"][0]["source"] == "Static Analysis"
 
 
+async def test_hybrid_keeps_distinct_issue_on_same_line_and_category(
+    hybrid_api_client: httpx.AsyncClient, mock_openai_sdk: MagicMock
+) -> None:
+    """Same-line category overlap does not discard an independently described issue."""
+    code = "function render(input) { return eval(input); }\n"
+    mock_openai_sdk.chat.completions.create.return_value = make_chat_completion(
+        _hybrid_ai_payload(
+            summary="Review found unsafe dynamic evaluation and output handling risk.",
+            improved_code=code,
+            additional_findings=[
+                {
+                    "severity": "High",
+                    "category": "Security",
+                    "line_number": 1,
+                    "explanation": "The response includes unescaped input in an HTML context.",
+                    "suggested_fix": "Escape data for the exact output context.",
+                }
+            ],
+        )
+    )
+
+    response = await hybrid_api_client.post(
+        "/api/v1/hybrid-review",
+        json={"code": code, "language": "javascript", "filename": "render.js"},
+    )
+
+    assert response.status_code == 200
+    body = response.json()
+    same_line_security = [
+        finding
+        for finding in body["findings"]
+        if finding["line_number"] == 1 and finding["category"] == "Security"
+    ]
+    assert len(same_line_security) == 2
+    assert {finding["source"] for finding in same_line_security} == {
+        "Static Analysis",
+        "AI Analysis",
+    }
+
+
+async def test_hybrid_classifies_confirmed_logic_and_potential_boundary_risk(
+    hybrid_api_client: httpx.AsyncClient, mock_openai_sdk: MagicMock
+) -> None:
+    """Provable contradictions are confirmed; likely inclusive-bound bugs stay risks."""
+    code = (
+        "function f(values, x) {\n"
+        "  for (let i = 0; i <= values.length; i++) consume(values[i]);\n"
+        "  if (x < 0 && x > 1) return 1;\n"
+        "  return 0;\n"
+        "}\n"
+    )
+    mock_openai_sdk.chat.completions.create.side_effect = openai.APITimeoutError(
+        request=make_httpx2_request()
+    )
+    response = await hybrid_api_client.post(
+        "/api/v1/hybrid-review",
+        json={"code": code, "language": "javascript", "filename": "bounds.js"},
+    )
+
+    assert response.status_code == 200
+    findings = response.json()["findings"]
+    contradictory = next(item for item in findings if item["error_code"] == "ML_LOG002")
+    boundary = next(item for item in findings if item["error_code"] == "ML_EDGE002")
+    assert contradictory["confirmed"] is True
+    assert contradictory["line_number"] == 3
+    assert contradictory["file_name"] == "bounds.js"
+    assert boundary["confirmed"] is False
+    assert boundary["ai_verification"] == "Potential Risk"
+    assert "exclusive upper bound" in boundary["suggested_fix"]
+
+
 async def test_hybrid_conflicting_findings_never_discard_static(
     hybrid_api_client: httpx.AsyncClient, mock_openai_sdk: MagicMock
 ) -> None:
@@ -495,6 +569,8 @@ async def test_hybrid_malformed_or_failed_ai_degrades_gracefully(
         assert response.status_code == 200
         body = response.json()
         assert body["ai_analysis_status"] == "degraded"
+        checks = {item["name"]: item for item in body["analysis_checks"]}
+        assert checks["ai_deep_review"]["status"] == "unavailable"
         assert body["total_findings"] >= 1
         assert all(f["source"] == "Static Analysis" for f in body["findings"])
         assert any("malformed" in lim or "unavailable" in lim for lim in body["analysis_limitations"])

@@ -156,7 +156,15 @@ async def test_advanced_review_performance_duplication_edge_cases_and_before_aft
     body = response.json()
     assert body["ai_analysis_status"] == "completed"
     assert len(body["confirmed_issues"]) >= 3
-    assert len(body["possible_improvements"]) == 1
+    assert len(body["possible_improvements"]) == 2
+    assert any(
+        item["error_code"] == "ML_PERF001"
+        and item["ai_verification"] == "Potential Risk"
+        for item in body["possible_improvements"]
+    )
+    checks = {item["name"]: item for item in body["analysis_checks"]}
+    assert checks["performance_memory_checks"]["status"] == "completed"
+    assert checks["ai_deep_review"]["status"] == "completed"
     assert body["before_after"]["original_code"] == original_code
     assert body["before_after"]["suggested_code"] == improved_code
     assert "--- a/snippet.py" in body["before_after"]["unified_diff"]

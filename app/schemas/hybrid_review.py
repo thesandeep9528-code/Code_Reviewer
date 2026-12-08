@@ -6,6 +6,7 @@ from pydantic import BaseModel, Field, field_validator
 
 from app.core.languages import normalize_language
 from app.schemas.review import IssueSeverity
+from app.schemas.static_analysis import AnalysisCheckStatus
 
 
 class HybridReviewRequest(BaseModel):
@@ -137,6 +138,7 @@ class HybridReviewResponse(BaseModel):
     score_breakdown: ScoreBreakdown
     syntax_valid: bool
     ai_analysis_status: Literal["completed", "degraded"]
+    analysis_checks: list[AnalysisCheckStatus] = Field(default_factory=list)
     total_findings: int = Field(ge=0)
     findings: list[HybridFinding] = Field(default_factory=list)
     findings_by_severity: dict[str, list[HybridFinding]] = Field(

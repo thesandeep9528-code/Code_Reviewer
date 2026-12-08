@@ -393,6 +393,46 @@ def render_review_summary_bar(
             warning = f"{warning} {detail}"
         st.warning(warning)
 
+    analysis_checks = data.get("analysis_checks")
+    if isinstance(analysis_checks, list) and analysis_checks:
+        completed_count = sum(
+            isinstance(check, dict) and check.get("status") == "completed"
+            for check in analysis_checks
+        )
+        unavailable_count = sum(
+            isinstance(check, dict)
+            and check.get("status") in {"unavailable", "degraded"}
+            for check in analysis_checks
+        )
+        skipped_count = sum(
+            isinstance(check, dict) and check.get("status") == "skipped"
+            for check in analysis_checks
+        )
+        status_summary = (
+            f"{completed_count} completed · {unavailable_count} unavailable"
+        )
+        if skipped_count:
+            status_summary += f" · {skipped_count} skipped"
+        with st.expander(f"Analysis checks — {status_summary}", expanded=False):
+            for check in analysis_checks:
+                if not isinstance(check, dict):
+                    continue
+                name = str(check.get("name") or "Unnamed check")
+                status = str(check.get("status") or "unknown")
+                tools_value = check.get("tools")
+                tools = (
+                    ", ".join(str(tool) for tool in tools_value)
+                    if isinstance(tools_value, list)
+                    else ""
+                )
+                detail = str(check.get("detail") or "")
+                st.markdown(
+                    f"**{html.escape(name)}** · `{html.escape(status)}`"
+                    + (f" · {html.escape(tools)}" if tools else "")
+                )
+                if detail:
+                    st.caption(detail)
+
     f_col1, f_col2 = st.columns(2)
     with f_col1:
         sev_filter = st.selectbox(

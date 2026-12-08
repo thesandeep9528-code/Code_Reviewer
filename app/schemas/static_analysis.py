@@ -58,11 +58,22 @@ class StaticFinding(BaseModel):
     description: str = Field(..., min_length=1)
 
 
+class AnalysisCheckStatus(BaseModel):
+    """Outcome and execution evidence for one review pass or tool."""
+
+    name: str = Field(..., min_length=1)
+    status: Literal["completed", "unavailable", "skipped", "degraded"]
+    tools: list[str] = Field(default_factory=list)
+    findings_count: int = Field(default=0, ge=0)
+    detail: str = Field(..., min_length=1)
+
+
 class StaticAnalysisResponse(BaseModel):
     """Structured response for deterministic static code analysis."""
 
     source: Literal["static"] = "static"
     syntax_valid: bool
     tools_run: list[str]
+    analysis_checks: list[AnalysisCheckStatus] = Field(default_factory=list)
     total_findings: int = Field(ge=0)
     findings: list[StaticFinding] = Field(default_factory=list)

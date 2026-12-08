@@ -4,6 +4,7 @@ import json
 from unittest.mock import MagicMock
 
 import httpx
+import pytest
 
 from app.core.languages import (
     SUPPORTED_LANGUAGES,
@@ -45,6 +46,90 @@ def test_multilang_pattern_analyzer_detects_security_and_quality_issues() -> Non
     assert {"ML_SEC003", "ML_LOG001", "ML_EDGE001"}.issubset(extra_codes)
 
 
+@pytest.mark.parametrize(
+    ("language", "code"),
+    [
+        (
+            "python",
+            "def f(values, x):\n"
+            "    for i in range(len(values) + 1):\n"
+            "        consume(values[i])\n"
+            "    if x < 0 and x > 1:\n"
+            "        return 1\n"
+            "    return 10 / x\n",
+        ),
+        (
+            "javascript",
+            "function f(values, x) {\n"
+            "  for (let i = 0; i <= values.length; i++) consume(values[i]);\n"
+            "  if (x < 0 && x > 1) return 1;\n"
+            "  return 10 / x;\n"
+            "}\n",
+        ),
+        (
+            "typescript",
+            "function f(values: number[], x: number): number {\n"
+            "  for (let i = 0; i <= values.length; i++) consume(values[i]);\n"
+            "  if (x < 0 && x > 1) return 1;\n"
+            "  return 10 / x;\n"
+            "}\n",
+        ),
+        (
+            "java",
+            "class F {\n"
+            "  int f(int[] values, int x) {\n"
+            "    for (int i = 0; i <= values.length; i++) consume(values[i]);\n"
+            "    if (x < 0 && x > 1) return 1;\n"
+            "    return 10 / x;\n"
+            "  }\n"
+            "}\n",
+        ),
+        (
+            "cpp",
+            "int f(std::vector<int> values, int x) {\n"
+            "  for (int i = 0; i <= values.size(); i++) consume(values[i]);\n"
+            "  if (x < 0 && x > 1) return 1;\n"
+            "  return 10 / x;\n"
+            "}\n",
+        ),
+        (
+            "c",
+            "int f(int *values, int n, int x) {\n"
+            "  for (int i = 0; i <= n; i++) consume(values[i]);\n"
+            "  if (x < 0 && x > 1) return 1;\n"
+            "  return 10 / x;\n"
+            "}\n",
+        ),
+        (
+            "go",
+            "package main\n"
+            "func f(values []int, x int) int {\n"
+            "  for i := 0; i <= len(values); i++ { consume(values[i]) }\n"
+            "  if x < 0 && x > 1 { return 1 }\n"
+            "  return 10 / x\n"
+            "}\n",
+        ),
+        (
+            "rust",
+            "fn f(values: Vec<i32>, x: i32) -> i32 {\n"
+            "  for i in 0..=values.len() { consume(values[i]); }\n"
+            "  if x < 0 && x > 1 { return 1; }\n"
+            "  10 / x\n"
+            "}\n",
+        ),
+    ],
+)
+def test_review_pipeline_detects_expected_bug_classes_in_each_language(
+    language: str, code: str
+) -> None:
+    """Each language fixture has a boundary, contradictory-condition, and divisor risk."""
+    syntax_valid, findings = MultiLangPatternAnalyzer().analyze(code, language)
+
+    assert syntax_valid is True
+    expected = {"ML_EDGE002", "ML_LOG002", "ML_EDGE003"}
+    assert expected.issubset({finding.error_code for finding in findings})
+
+
 async def test_static_and_ai_review_support_non_python_languages(
     api_client: httpx.AsyncClient, mock_openai_sdk: MagicMock
 ) -> None:
@@ -58,8 +143,14 @@ async def test_static_and_ai_review_support_non_python_languages(
         },
     )
     assert static_resp.status_code == 200
-    assert static_resp.json()["tools_run"] == ["parser", "pattern"]
+    assert static_resp.json()["tools_run"] == ["tree-sitter", "pattern"]
     assert static_resp.json()["total_findings"] >= 1
+    checks = {item["name"]: item for item in static_resp.json()["analysis_checks"]}
+    assert checks["syntax_parse"]["status"] == "completed"
+    assert checks["optional_language_tooling"]["status"] in {
+        "unavailable",
+        "skipped",
+    }
 
     mock_openai_sdk.chat.completions.create.return_value = make_chat_completion(
         valid_review_payload(

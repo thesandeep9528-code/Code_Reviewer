@@ -31,8 +31,15 @@ class PylintAnalyzer:
         self, code: str, filename: str | None = None
     ) -> list[StaticFinding]:
         """Analyze Python source code with Pylint and return normalized findings."""
+        findings, _ = self.analyze_with_status(code, filename)
+        return findings
+
+    def analyze_with_status(
+        self, code: str, filename: str | None = None
+    ) -> tuple[list[StaticFinding], str | None]:
+        """Return findings plus a reason when Pylint could not complete."""
         if not code.strip():
-            return []
+            return [], None
 
         with temporary_python_file(code, filename) as temp_path:
             cmd = [
@@ -54,23 +61,23 @@ class PylintAnalyzer:
                 )
             except subprocess.TimeoutExpired:
                 logger.warning("Pylint timed out after %.1fs", self._timeout_seconds)
-                return []
+                return [], f"Pylint timed out after {self._timeout_seconds:.1f}s."
             except OSError as exc:
                 logger.error("Failed to launch Pylint: %s", exc)
-                return []
+                return [], f"Pylint could not start: {exc.__class__.__name__}."
 
         raw_stdout = (completed.stdout or "").strip()
         if not raw_stdout:
-            return []
+            return [], "Pylint returned no output."
 
         try:
             messages = json.loads(raw_stdout)
         except json.JSONDecodeError as exc:
             logger.warning("Pylint returned non-JSON output: %s", exc)
-            return []
+            return [], "Pylint returned malformed JSON."
 
         if not isinstance(messages, list):
-            return []
+            return [], "Pylint returned an unexpected response shape."
 
         findings: list[StaticFinding] = []
         for item in messages:
@@ -96,7 +103,7 @@ class PylintAnalyzer:
                     description=description,
                 )
             )
-        return findings
+        return findings, None
 
     @staticmethod
     def _map_category(msg_id: str, msg_type: str, symbol: str) -> str:

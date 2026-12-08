@@ -2,6 +2,7 @@
 
 from collections import defaultdict
 import logging
+import re
 
 from app.core.config import Settings
 from app.core.exceptions import CodeReviewerError, PayloadTooLargeError
@@ -18,8 +19,11 @@ from app.schemas.hybrid_review import (
     HybridReviewResponse,
 )
 from app.schemas.review import IssueSeverity
-from app.schemas.static_analysis import StaticAnalysisRequest, StaticFinding
-from app.services.advanced_ast_analyzer import AdvancedASTAnalyzer
+from app.schemas.static_analysis import (
+    AnalysisCheckStatus,
+    StaticAnalysisRequest,
+    StaticFinding,
+)
 from app.services.finding_enrichment import (
     build_suggested_code,
     validate_and_extract_snippet,
@@ -53,6 +57,19 @@ _CATEGORY_ALIASES: dict[str, str] = {
     "performance": "performance",
 }
 
+_STATIC_FIX_GUIDANCE: dict[str, str] = {
+    "ML_SEC001": "Remove the hardcoded credential and load it from a secret manager or protected environment setting; rotate it if it was real.",
+    "ML_SEC002": "Replace the unsafe sink with a bounded or parameterized API appropriate to this language, and validate untrusted input.",
+    "ML_SEC003": "Use a parameterized query and bind user-controlled values instead of concatenating them into SQL.",
+    "ML_LOG001": "Use strict equality/inequality unless type coercion is intentional and documented.",
+    "ML_LOG002": "Correct the bounds or boolean operator; this conjunction cannot be true as written.",
+    "ML_EDGE001": "Handle a zero divisor explicitly before performing division.",
+    "ML_EDGE002": "Use an exclusive upper bound for zero-based indexed iteration, or otherwise prove the inclusive bound is within the allocated range.",
+    "ML_EDGE003": "Validate or guard the denominator on every reachable path and define the zero-input behavior.",
+    "ML_PERF001": "Measure the input-size impact; consider a single-pass lookup or indexed collection if nested scans are not required.",
+    "ML_QUAL003": "Handle the exception explicitly or log it; do not silently discard failures.",
+}
+
 
 class HybridReviewService:
     """Coordinates static analysis, LLM verification, deduplication, and scoring."""
@@ -62,13 +79,11 @@ class HybridReviewService:
         settings: Settings,
         static_service: StaticAnalysisService,
         hybrid_llm_client: HybridLLMProtocol,
-        advanced_ast_analyzer: AdvancedASTAnalyzer | None = None,
         normalizer: FindingNormalizer | None = None,
     ) -> None:
         self._settings = settings
         self._static_service = static_service
         self._hybrid_llm_client = hybrid_llm_client
-        self._advanced_ast_analyzer = advanced_ast_analyzer or AdvancedASTAnalyzer()
         self._normalizer = normalizer or FindingNormalizer()
 
     async def review_code(
@@ -89,12 +104,6 @@ class HybridReviewService:
             )
         )
         static_findings = static_result.findings
-        if request.language == "python":
-            adv_findings = self._advanced_ast_analyzer.analyze(request.code)
-            if adv_findings:
-                static_findings = self._normalizer.normalize(
-                    [*static_findings, *adv_findings]
-                )
 
         limitations: list[str] = [
             "Static analysis inspects single-file syntax and patterns without cross-file or runtime context.",
@@ -164,6 +173,10 @@ class HybridReviewService:
             score_breakdown=score_breakdown,
             syntax_valid=static_result.syntax_valid,
             ai_analysis_status=ai_status,
+            analysis_checks=[
+                *static_result.analysis_checks,
+                self._ai_check_status(ai_status, ai_output is not None, len(merged_findings)),
+            ],
             total_findings=len(merged_findings),
             findings=merged_findings,
             findings_by_severity=by_severity,
@@ -173,8 +186,8 @@ class HybridReviewService:
             analysis_limitations=limitations,
         )
 
+    @staticmethod
     def _merge_findings(
-        self,
         static_findings: list[StaticFinding],
         ai_output: HybridAIOutput | None,
         code: str | None = None,
@@ -206,11 +219,15 @@ class HybridReviewService:
                         line_number=sf.line_number,
                         error_code=sf.error_code,
                         explanation=sf.description,
-                        suggested_fix=f"Address {sf.tool} {sf.error_code} on the referenced line.",
-                        confirmed=sf.tool != "pattern",
+                        suggested_fix=HybridReviewService._static_fix_guidance(sf),
+                        confirmed=(
+                            sf.tool != "pattern"
+                            or sf.error_code in {"ML_LOG002", "ML_EDGE001"}
+                        ),
                         ai_verification=(
                             "Potential Risk"
                             if sf.tool == "pattern"
+                            and sf.error_code not in {"ML_LOG002", "ML_EDGE001"}
                             else "Not Assessed"
                         ),
                         disagreement_note=None,
@@ -261,7 +278,7 @@ class HybridReviewService:
 
         if ai_output is not None:
             for ai_item in ai_output.additional_findings:
-                if self._overlaps_static(ai_item, static_findings):
+                if HybridReviewService._overlaps_static(ai_item, static_findings):
                     continue
                 consolidated.append(
                     HybridFinding(
@@ -297,6 +314,8 @@ class HybridReviewService:
                 item.line_number = line
                 item.end_line_number = end_line
                 item.original_code_snippet = snippet
+                if item.line_number is None:
+                    item.end_line_number = None
 
         return sorted(
             consolidated,
@@ -309,34 +328,97 @@ class HybridReviewService:
         )
 
     @staticmethod
+    def _static_fix_guidance(finding: StaticFinding) -> str:
+        """Return actionable, language-neutral guidance without inventing code."""
+        if finding.error_code in _STATIC_FIX_GUIDANCE:
+            return _STATIC_FIX_GUIDANCE[finding.error_code]
+        category_fixes = {
+            "Syntax Error": "Correct the parser-reported syntax error and re-run analysis.",
+            "Unused Import": "Remove the import if it is not required, or use it where intended.",
+            "Unused Variable": "Remove the unused assignment or use the value as intended.",
+            "Unused import": "Remove the import if it is not required, or use it where intended.",
+            "Unused variable": "Remove the unused assignment or use the value as intended.",
+            "Function Structure": "Review the reported control flow and handle all intended paths explicitly.",
+            "Edge Case": "Define and handle the boundary input that triggers this condition.",
+            "Runtime Error": "Add validation or a guard for the input that can trigger this runtime failure.",
+            "Performance": "Measure the affected path and reduce repeated work when input size can grow.",
+            "Security": "Validate untrusted input and use the safest language-appropriate API for this operation.",
+        }
+        return category_fixes.get(
+            finding.category,
+            "Review the finding in its surrounding code and apply the language-appropriate correction.",
+        )
+
+    @staticmethod
     def _overlaps_static(
         ai_item: AIAdditionalFinding, static_findings: list[StaticFinding]
     ) -> bool:
-        """Detect whether an AI finding duplicates an existing static finding."""
+        """Only collapse an AI finding when its same-location explanation overlaps."""
         ai_cat = _CATEGORY_ALIASES.get(
             ai_item.category.strip().lower(), ai_item.category.strip().lower()
         )
+        ai_text = HybridReviewService._meaningful_terms(
+            " ".join(
+                filter(
+                    None,
+                    (
+                        ai_item.explanation,
+                        ai_item.why_is_it_wrong,
+                        ai_item.suggested_fix,
+                    ),
+                )
+            )
+        )
         for sf in static_findings:
-            if ai_item.line_number != sf.line_number:
-                continue
             sf_cat = _CATEGORY_ALIASES.get(
                 sf.category.strip().lower(), sf.category.strip().lower()
             )
-            if ai_cat == sf_cat:
+            same_location = (
+                ai_item.line_number is not None
+                and ai_item.line_number == sf.line_number
+            )
+            same_category = ai_cat == sf_cat
+            if not (same_location and same_category):
+                continue
+            static_terms = HybridReviewService._meaningful_terms(sf.description)
+            shared = ai_text & static_terms
+            if (
+                len(shared) >= 2
+                and len(shared) / min(len(ai_text), len(static_terms)) >= 0.5
+            ):
                 return True
-            if ai_cat in {"runtime_error", "code_quality"} and sf_cat in {
-                "unused_import",
-                "unused_variable",
-                "function_structure",
-                "syntax_error",
-            }:
-                if any(
-                    word in ai_item.explanation.lower()
-                    for word in sf.description.lower().split()[:3]
-                    if len(word) > 3
-                ):
-                    return True
         return False
+
+    @staticmethod
+    def _meaningful_terms(text: str) -> set[str]:
+        """Normalize prose into evidence terms for conservative duplicate checks."""
+        stop_words = {
+            "a", "an", "and", "are", "as", "at", "be", "by", "can", "could",
+            "for", "from", "in", "is", "it", "may", "of", "on", "or", "the",
+            "this", "to", "use", "with", "would",
+        }
+        return {
+            term
+            for term in re.findall(r"[a-z0-9_]+", text.lower())
+            if len(term) > 2 and term not in stop_words
+        }
+
+    @staticmethod
+    def _ai_check_status(
+        ai_status: str, completed: bool, finding_count: int
+    ) -> AnalysisCheckStatus:
+        """Report whether complete-source AI review ran successfully."""
+        return AnalysisCheckStatus(
+            name="ai_deep_review",
+            status="completed" if completed else "unavailable",
+            tools=["OpenAI"],
+            findings_count=finding_count if completed else 0,
+            detail=(
+                "The full submitted source and deterministic findings were sent for AI review."
+                if completed
+                else f"AI review did not complete ({ai_status}); deterministic checks remain available."
+            ),
+        )
 
     @staticmethod
     def _group_by_severity(

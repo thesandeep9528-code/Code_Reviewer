@@ -21,7 +21,6 @@ from app.schemas.hybrid_review import (
     HybridFinding,
 )
 from app.schemas.static_analysis import StaticAnalysisRequest
-from app.services.advanced_ast_analyzer import AdvancedASTAnalyzer
 from app.services.advanced_llm_client import AdvancedLLMProtocol
 from app.services.finding_normalizer import FindingNormalizer
 from app.services.finding_enrichment import build_suggested_code
@@ -40,19 +39,12 @@ class AdvancedReviewService:
         settings: Settings,
         static_service: StaticAnalysisService,
         advanced_llm_client: AdvancedLLMProtocol,
-        advanced_ast_analyzer: AdvancedASTAnalyzer | None = None,
         normalizer: FindingNormalizer | None = None,
     ) -> None:
         self._settings = settings
         self._static_service = static_service
         self._advanced_llm_client = advanced_llm_client
-        self._advanced_ast_analyzer = advanced_ast_analyzer or AdvancedASTAnalyzer()
         self._normalizer = normalizer or FindingNormalizer()
-        self._merger = HybridReviewService(
-            settings=settings,
-            static_service=static_service,
-            hybrid_llm_client=None,  # type: ignore[arg-type]
-        )
 
     async def review_code(
         self, request: AdvancedReviewRequest
@@ -71,13 +63,8 @@ class AdvancedReviewService:
                 filename=request.filename,
             )
         )
-        advanced_ast_findings = (
-            self._advanced_ast_analyzer.analyze(request.code)
-            if request.language == "python"
-            else []
-        )
         combined_static = self._normalizer.normalize(
-            [*base_static.findings, *advanced_ast_findings]
+            list(base_static.findings)
         )
 
         limitations: list[str] = [
@@ -127,7 +114,7 @@ class AdvancedReviewService:
                 improved_code=ai_output.improved_code,
             )
 
-        merged_findings = self._merger._merge_findings(
+        merged_findings = HybridReviewService._merge_findings(
             static_findings=combined_static,
             ai_output=hybrid_ai_adapter,
             code=request.code,
@@ -179,6 +166,12 @@ class AdvancedReviewService:
             summary=summary,
             syntax_valid=base_static.syntax_valid,
             ai_analysis_status=ai_status,
+            analysis_checks=[
+                *base_static.analysis_checks,
+                HybridReviewService._ai_check_status(
+                    ai_status, ai_output is not None, len(merged_findings)
+                ),
+            ],
             quality_score=scoring.overall_score,
             scoring=scoring,
             total_findings=len(merged_findings),

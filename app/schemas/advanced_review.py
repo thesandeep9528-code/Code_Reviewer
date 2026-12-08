@@ -10,6 +10,7 @@ from app.schemas.hybrid_review import (
     AIStaticAssessment,
     HybridFinding,
 )
+from app.schemas.static_analysis import AnalysisCheckStatus
 
 
 class AdvancedReviewRequest(BaseModel):
@@ -125,6 +126,7 @@ class AdvancedReviewResponse(BaseModel):
     summary: str
     syntax_valid: bool
     ai_analysis_status: Literal["completed", "degraded"]
+    analysis_checks: list[AnalysisCheckStatus] = Field(default_factory=list)
     quality_score: int = Field(ge=0, le=100)
     scoring: DimensionalScoreBreakdown
     total_findings: int = Field(ge=0)

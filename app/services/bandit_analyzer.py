@@ -29,8 +29,15 @@ class BanditAnalyzer:
         self, code: str, filename: str | None = None
     ) -> list[StaticFinding]:
         """Scan Python source code with Bandit and return normalized findings."""
+        findings, _ = self.analyze_with_status(code, filename)
+        return findings
+
+    def analyze_with_status(
+        self, code: str, filename: str | None = None
+    ) -> tuple[list[StaticFinding], str | None]:
+        """Return findings plus a reason when Bandit could not complete."""
         if not code.strip():
-            return []
+            return [], None
 
         with temporary_python_file(code, filename) as temp_path:
             cmd = [
@@ -52,27 +59,27 @@ class BanditAnalyzer:
                 )
             except subprocess.TimeoutExpired:
                 logger.warning("Bandit timed out after %.1fs", self._timeout_seconds)
-                return []
+                return [], f"Bandit timed out after {self._timeout_seconds:.1f}s."
             except OSError as exc:
                 logger.error("Failed to launch Bandit: %s", exc)
-                return []
+                return [], f"Bandit could not start: {exc.__class__.__name__}."
 
         raw_stdout = (completed.stdout or "").strip()
         if not raw_stdout:
-            return []
+            return [], "Bandit returned no output."
 
         try:
             payload = json.loads(raw_stdout)
         except json.JSONDecodeError as exc:
             logger.warning("Bandit returned non-JSON output: %s", exc)
-            return []
+            return [], "Bandit returned malformed JSON."
 
         if not isinstance(payload, dict):
-            return []
+            return [], "Bandit returned an unexpected response shape."
 
         results = payload.get("results") or []
         if not isinstance(results, list):
-            return []
+            return [], "Bandit result list has an unexpected response shape."
 
         findings: list[StaticFinding] = []
         for item in results:
@@ -99,4 +106,4 @@ class BanditAnalyzer:
                     description=description,
                 )
             )
-        return findings
+        return findings, None

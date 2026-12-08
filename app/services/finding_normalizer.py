@@ -36,6 +36,8 @@ _CODE_TO_CONCEPT: dict[str, str] = {
     "W0122": "exec-used",
     "B307": "eval-used",
     "W0123": "eval-used",
+    "AST301": "dynamic-divisor",
+    "ML_EDGE003": "dynamic-divisor",
 }
 
 

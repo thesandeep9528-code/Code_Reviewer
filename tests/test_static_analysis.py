@@ -162,7 +162,48 @@ async def test_static_review_endpoint_returns_static_findings(
     body = response.json()
     assert body["source"] == "static"
     assert body["syntax_valid"] is True
-    assert body["tools_run"] == ["ast", "pylint", "bandit"]
+    assert body["tools_run"] == [
+        "tree-sitter",
+        "pattern",
+        "ast",
+        "advanced_ast",
+        "pylint",
+        "bandit",
+    ]
     assert body["total_findings"] == len(body["findings"])
     assert body["total_findings"] >= 3
     assert all(item["source"] == "static" for item in body["findings"])
+    checks = {item["name"]: item for item in body["analysis_checks"]}
+    assert {
+        "syntax_parse",
+        "language_static",
+        "logical_bug_checks",
+        "edge_runtime_checks",
+        "security_checks",
+        "performance_memory_checks",
+        "pylint",
+        "bandit",
+    }.issubset(checks)
+    assert checks["syntax_parse"]["status"] == "completed"
+    assert checks["pylint"]["status"] == "completed"
+
+
+async def test_static_review_reports_unavailable_python_tools(
+    api_client: httpx.AsyncClient, monkeypatch
+) -> None:
+    def unavailable(_self, _code: str, _filename: str | None = None):
+        del _self, _code, _filename
+        return [], "test executable is unavailable"
+
+    monkeypatch.setattr(PylintAnalyzer, "analyze_with_status", unavailable)
+    monkeypatch.setattr(BanditAnalyzer, "analyze_with_status", unavailable)
+
+    response = await api_client.post(
+        "/api/v1/static-review", json={"code": "value = 1\n"}
+    )
+
+    assert response.status_code == 200
+    checks = {item["name"]: item for item in response.json()["analysis_checks"]}
+    assert checks["pylint"]["status"] == "unavailable"
+    assert checks["bandit"]["status"] == "unavailable"
+    assert checks["syntax_parse"]["status"] == "completed"
