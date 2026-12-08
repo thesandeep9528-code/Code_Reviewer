@@ -49,6 +49,7 @@ class PylintAnalyzer:
                 "--output-format=json",
                 "--score=n",
                 "--persistent=n",
+                "--disable=C,R,E0401,E0611,W0511,W0613,W0718,W1203,W1514",
                 str(temp_path),
             ]
             try:

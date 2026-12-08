@@ -140,18 +140,6 @@ class MultiLangPatternAnalyzer:
                     )
                 )
 
-            if len(line) > 120:
-                findings.append(
-                    StaticFinding(
-                        tool="pattern",
-                        category="Readability",
-                        severity=IssueSeverity.LOW,
-                        line_number=lineno,
-                        error_code="ML_QUAL002",
-                        description=f"Line exceeds 120 characters ({len(line)} chars).",
-                    )
-                )
-
             if _SQL_CONCAT_PATTERN.search(line):
                 findings.append(
                     StaticFinding(

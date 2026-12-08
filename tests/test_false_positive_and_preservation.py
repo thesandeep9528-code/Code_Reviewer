@@ -1,0 +1,167 @@
+"""Tests verifying reduced false positives, preservation of core helpers, and 4-group classification."""
+
+import json
+from pathlib import Path
+from unittest.mock import MagicMock
+
+import httpx
+
+from app.api.dependencies import get_hybrid_llm_client
+from app.core.config import Settings, get_settings
+from app.main import create_app
+from app.schemas.hybrid_review import HybridAIOutput, classify_finding_group
+from app.schemas.static_analysis import StaticAnalysisRequest
+from app.services.hybrid_llm_client import OpenAIHybridReviewClient
+from app.services.hybrid_review_service import HybridReviewService
+from app.services.multilang_static_analyzer import MultiLangPatternAnalyzer
+from app.services.static_analysis_service import StaticAnalysisService
+from tests.conftest import make_chat_completion
+
+
+async def test_real_repo_auth_and_storage_files_have_no_style_or_import_false_positives(
+    test_settings: Settings,
+) -> None:
+    """Real repo files with DB/file helpers, auth, password hashing, secrets, and docstrings produce no style/import noise."""
+    service = StaticAnalysisService(settings=test_settings)
+    repo_root = Path(__file__).resolve().parent.parent
+    real_files = [
+        repo_root / "app" / "services" / "auth_service.py",
+        repo_root / "app" / "services" / "auth_store.py",
+        repo_root / "app" / "services" / "history_store.py",
+        repo_root / "app" / "core" / "config.py",
+    ]
+
+    for file_path in real_files:
+        code = file_path.read_text(encoding="utf-8")
+        result = await service.analyze_code(
+            StaticAnalysisRequest(
+                code=code,
+                language="python",
+                filename=file_path.name,
+            )
+        )
+        assert result.syntax_valid is True, f"{file_path.name} should parse cleanly"
+        error_codes = {f.error_code for f in result.findings}
+        categories = {f.category for f in result.findings}
+        # Pylint must not report isolated-temp-file import errors or docstring/style conventions
+        assert "E0401" not in error_codes, f"Unexpected import-error on {file_path.name}"
+        assert "E0611" not in error_codes, f"Unexpected no-name-in-module on {file_path.name}"
+        assert "C0114" not in error_codes
+        assert "C0115" not in error_codes
+        assert "C0116" not in error_codes
+        assert "Runtime Error" not in categories, f"False Runtime Error on {file_path.name}: {result.findings}"
+
+
+async def test_destructive_ai_suggestions_filtered_while_security_improvements_preserved(
+    test_settings: Settings, mock_openai_sdk: MagicMock
+) -> None:
+    """AI findings that delete docstrings/comments/helpers are filtered; real security fixes are kept."""
+    sample_code = (
+        '"""Authentication and user database helpers."""\n\n'
+        "import hashlib\n\n"
+        "def hash_password(password: str) -> str:\n"
+        '    """Hash a user password before storing it."""\n'
+        "    # Legacy hash helper used by auth service\n"
+        "    return hashlib.md5(password.encode('utf-8')).hexdigest()\n\n"
+        "def fetch_user(cursor, email: str):\n"
+        '    """Fetch user row from database."""\n'
+        "    cursor.execute('SELECT id, email FROM users WHERE email = ?', (email,))\n"
+        "    return cursor.fetchone()\n"
+    )
+
+    mock_openai_sdk.chat.completions.create.return_value = make_chat_completion(
+        json.dumps(
+            {
+                "summary": "Reviewed auth and database helpers.",
+                "static_assessments": [],
+                "additional_findings": [
+                    {
+                        "severity": "Low",
+                        "category": "Code Quality",
+                        "line_number": 6,
+                        "original_code_snippet": '    """Hash a user password before storing it."""',
+                        "explanation": "Docstring is unnecessary here.",
+                        "why_is_it_wrong": "Extra docstring.",
+                        "suggested_fix": "Remove the docstring to keep the function short.",
+                        "suggested_replacement_code": "",
+                        "why_replacement_is_better": "Shorter code.",
+                    },
+                    {
+                        "severity": "Medium",
+                        "category": "Code Quality",
+                        "line_number": 10,
+                        "original_code_snippet": "def fetch_user(cursor, email: str):",
+                        "explanation": "Helper function appears unused in this single file.",
+                        "why_is_it_wrong": "No callers visible.",
+                        "suggested_fix": "Delete the fetch_user helper function.",
+                        "suggested_replacement_code": "",
+                        "why_replacement_is_better": "Removes dead code.",
+                    },
+                    {
+                        "severity": "High",
+                        "category": "Security",
+                        "line_number": 8,
+                        "original_code_snippet": "    return hashlib.md5(password.encode('utf-8')).hexdigest()",
+                        "explanation": "MD5 is cryptographically weak for password hashing.",
+                        "why_is_it_wrong": "Fast unsalted MD5 hashes can be cracked quickly.",
+                        "suggested_fix": "Use PBKDF2-HMAC-SHA256 or Argon2/bcrypt with a per-user salt instead of MD5.",
+                        "suggested_replacement_code": "    return hashlib.pbkdf2_hmac('sha256', password.encode('utf-8'), b'salt', 100000).hex()",
+                        "why_replacement_is_better": "Provides key stretching and resistance to brute-force attacks.",
+                    },
+                ],
+                # Simulate a destructive LLM rewrite that strips docstrings and deletes fetch_user
+                "improved_code": "def hash_password(password: str) -> str:\n    return ''\n",
+            }
+        )
+    )
+
+    app = create_app()
+    hybrid_client = OpenAIHybridReviewClient(
+        settings=test_settings, client=mock_openai_sdk
+    )
+    app.dependency_overrides[get_settings] = lambda: test_settings
+    app.dependency_overrides[get_hybrid_llm_client] = lambda: hybrid_client
+
+    try:
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="http://test"
+        ) as client:
+            resp = await client.post(
+                "/api/v1/hybrid-review",
+                json={"code": sample_code, "language": "python", "filename": "auth_db.py"},
+            )
+            assert resp.status_code == 200
+            body = resp.json()
+
+            explanations = [f["explanation"] for f in body["findings"]]
+            assert not any("Docstring is unnecessary" in exp for exp in explanations)
+            assert not any("appears unused in this single file" in exp for exp in explanations)
+            assert any("MD5 is cryptographically weak" in exp for exp in explanations)
+
+            # Destructive improved_code must be rejected in favor of safe patch or original code
+            assert "def fetch_user" in body["improved_code"]
+            assert '"""Hash a user password before storing it."""' in body["improved_code"]
+            assert "Security Vulnerabilities" in body["findings_by_group"]
+    finally:
+        app.dependency_overrides.clear()
+
+
+def test_four_group_classification_and_no_line_length_style_noise() -> None:
+    """Findings classify into the 4 target groups and long lines do not emit style bugs."""
+    assert classify_finding_group("Logical Bug") == "Actual Bugs"
+    assert classify_finding_group("Runtime Error") == "Actual Bugs"
+    assert classify_finding_group("Edge Case") == "Actual Bugs"
+    assert classify_finding_group("Syntax Error") == "Actual Bugs"
+    assert classify_finding_group("Security") == "Security Vulnerabilities"
+    assert classify_finding_group("Performance") == "Performance Issues"
+    assert classify_finding_group("Code Quality") == "Code Quality / Suggestions"
+    assert classify_finding_group("Readability") == "Code Quality / Suggestions"
+
+    analyzer = MultiLangPatternAnalyzer()
+    long_js_line = (
+        "export function authenticateUser(username: string, passwordHash: string): boolean { "
+        "return Boolean(username && passwordHash && passwordHash.length >= 32); }\n"
+    )
+    valid, findings = analyzer.analyze(long_js_line, "typescript")
+    assert valid is True
+    assert not any(f.error_code == "ML_QUAL002" for f in findings)

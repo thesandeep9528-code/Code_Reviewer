@@ -2,11 +2,41 @@
 
 from typing import Literal
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 from app.core.languages import normalize_language
 from app.schemas.review import IssueSeverity
 from app.schemas.static_analysis import AnalysisCheckStatus
+
+FindingGroup = Literal[
+    "Actual Bugs",
+    "Security Vulnerabilities",
+    "Performance Issues",
+    "Code Quality / Suggestions",
+]
+
+_ACTUAL_BUG_CATEGORIES = {
+    "actual bugs",
+    "actual bug",
+    "syntax error",
+    "logical bug",
+    "runtime error",
+    "edge case",
+}
+_SECURITY_CATEGORIES = {"security", "security vulnerabilities", "security vulnerability"}
+_PERFORMANCE_CATEGORIES = {"performance", "performance issues", "performance issue"}
+
+
+def classify_finding_group(category: str) -> FindingGroup:
+    """Classify a granular finding category into one of the four report groups."""
+    normalized = category.strip().lower()
+    if normalized in _ACTUAL_BUG_CATEGORIES:
+        return "Actual Bugs"
+    if normalized in _SECURITY_CATEGORIES:
+        return "Security Vulnerabilities"
+    if normalized in _PERFORMANCE_CATEGORIES:
+        return "Performance Issues"
+    return "Code Quality / Suggestions"
 
 
 class HybridReviewRequest(BaseModel):
@@ -118,6 +148,13 @@ class HybridFinding(BaseModel):
         "Confirmed", "Disputed", "Not Assessed", "AI Suggestion", "Potential Risk"
     ]
     disagreement_note: str | None = None
+    finding_group: FindingGroup | None = None
+
+    @model_validator(mode="after")
+    def _populate_finding_group(self) -> "HybridFinding":
+        if self.finding_group is None:
+            self.finding_group = classify_finding_group(self.category)
+        return self
 
 
 class ScoreBreakdown(BaseModel):
@@ -145,6 +182,9 @@ class HybridReviewResponse(BaseModel):
         default_factory=dict
     )
     findings_by_category: dict[str, list[HybridFinding]] = Field(
+        default_factory=dict
+    )
+    findings_by_group: dict[str, list[HybridFinding]] = Field(
         default_factory=dict
     )
     improved_code: str

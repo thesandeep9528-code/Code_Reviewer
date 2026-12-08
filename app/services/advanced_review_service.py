@@ -130,6 +130,13 @@ class AdvancedReviewService:
             if ai_output is not None
             else request.code
         )
+        if (
+            ai_output is not None
+            and HybridReviewService._is_destructive_improved_code(
+                request.code, suggested_code
+            )
+        ):
+            suggested_code = request.code
         if ai_output is not None and suggested_code.strip() == request.code.strip():
             patch_preview = build_suggested_code(
                 request.code,

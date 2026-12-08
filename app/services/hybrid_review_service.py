@@ -17,6 +17,7 @@ from app.schemas.hybrid_review import (
     HybridFinding,
     HybridReviewRequest,
     HybridReviewResponse,
+    classify_finding_group,
 )
 from app.schemas.review import IssueSeverity
 from app.schemas.static_analysis import (
@@ -150,6 +151,7 @@ class HybridReviewService:
         quality_score, score_breakdown = compute_quality_score(merged_findings)
         by_severity = self._group_by_severity(merged_findings)
         by_category = self._group_by_category(merged_findings)
+        by_group = self._group_by_finding_group(merged_findings)
 
         summary = (
             ai_output.summary
@@ -159,6 +161,11 @@ class HybridReviewService:
         improved_code = (
             ai_output.improved_code if ai_output is not None else request.code
         ) or request.code
+        if (
+            ai_output is not None
+            and self._is_destructive_improved_code(request.code, improved_code)
+        ):
+            improved_code = request.code
         if ai_output is not None and improved_code.strip() == request.code.strip():
             suggested_code = build_suggested_code(
                 request.code,
@@ -181,6 +188,7 @@ class HybridReviewService:
             findings=merged_findings,
             findings_by_severity=by_severity,
             findings_by_category=by_category,
+            findings_by_group=by_group,
             improved_code=improved_code,
             original_code=request.code,
             analysis_limitations=limitations,
@@ -279,6 +287,10 @@ class HybridReviewService:
         if ai_output is not None:
             for ai_item in ai_output.additional_findings:
                 if HybridReviewService._overlaps_static(ai_item, static_findings):
+                    continue
+                if HybridReviewService._is_destructive_or_false_positive_ai_finding(
+                    ai_item
+                ):
                     continue
                 consolidated.append(
                     HybridFinding(
@@ -437,6 +449,92 @@ class HybridReviewService:
         for finding in findings:
             grouped[finding.category].append(finding)
         return dict(grouped)
+
+    @staticmethod
+    def _group_by_finding_group(
+        findings: list[HybridFinding],
+    ) -> dict[str, list[HybridFinding]]:
+        grouped: dict[str, list[HybridFinding]] = defaultdict(list)
+        for finding in findings:
+            group = finding.finding_group or classify_finding_group(finding.category)
+            grouped[group].append(finding)
+        return dict(grouped)
+
+    @staticmethod
+    def _is_destructive_or_false_positive_ai_finding(
+        ai_item: AIAdditionalFinding,
+    ) -> bool:
+        """Reject AI findings that recommend deleting docs/comments/core helpers or flag style as bugs."""
+        prose = " ".join(
+            filter(
+                None,
+                (
+                    ai_item.explanation,
+                    ai_item.why_is_it_wrong,
+                    ai_item.suggested_fix,
+                ),
+            )
+        ).lower()
+        snippet = (ai_item.original_code_snippet or "").strip()
+        replacement = ai_item.suggested_replacement_code
+
+        # 1. Never flag docstrings, comments, or documentation as issues or suggest removing them.
+        if snippet and (
+            snippet.startswith(('"""', "'''", "#", "//", "/*", "*"))
+            or (
+                ('"""' in snippet or "'''" in snippet)
+                and "def " not in snippet
+                and "class " not in snippet
+            )
+        ):
+            if any(
+                kw in prose
+                for kw in ("remove", "delete", "unused", "unnecessary", "docstring", "comment")
+            ):
+                return True
+
+        # 2. Never recommend deleting docstrings, comments, or essential utility/security functions.
+        deletes_code = replacement is not None and replacement.strip() == ""
+        recommends_deletion = bool(
+            re.search(
+                r"\b(remove|delete|drop|strip)\b[^.]{0,40}\b(docstring|comment|documentation|function|helper|method|utility|database|auth|password|hash|secret|file)",
+                prose,
+            )
+        )
+        if deletes_code and snippet:
+            is_function_or_doc = bool(
+                re.search(r"\b(def |async def |class |function |fn |func )\b", snippet)
+                or snippet.startswith(('"""', "'''", "#", "//", "/*"))
+            )
+            if is_function_or_doc:
+                return True
+        if recommends_deletion and "unused import" not in prose and "unused variable" not in prose:
+            return True
+
+        # 3. Never allow pure style preferences to be reported as Actual Bugs.
+        group = classify_finding_group(ai_item.category)
+        if group == "Actual Bugs" and re.search(
+            r"\b(missing docstring|line length|line exceeds|naming convention|formatting|whitespace|style preference)\b",
+            prose,
+        ):
+            return True
+
+        return False
+
+    @staticmethod
+    def _is_destructive_improved_code(original: str, improved: str) -> bool:
+        """Detect when AI improved_code stripped significant legitimate code or docstrings."""
+        orig_lines = [line for line in original.splitlines() if line.strip()]
+        imp_lines = [line for line in improved.splitlines() if line.strip()]
+        if not orig_lines or not imp_lines:
+            return False
+        if len(orig_lines) >= 6 and len(imp_lines) < len(orig_lines) * 0.65:
+            return True
+        orig_docs = original.count('"""') + original.count("'''")
+        imp_docs = improved.count('"""') + improved.count("'''")
+        if orig_docs >= 2 and imp_docs < orig_docs:
+            return True
+        return False
 
     @staticmethod
     def _build_fallback_summary(

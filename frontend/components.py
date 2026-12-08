@@ -449,6 +449,28 @@ def render_review_summary_bar(
     return sev_filter, cat_filter
 
 
+_GROUP_ORDER = (
+    "Actual Bugs",
+    "Security Vulnerabilities",
+    "Performance Issues",
+    "Code Quality / Suggestions",
+)
+
+
+def _resolve_finding_group(item: dict[str, Any]) -> str:
+    explicit = item.get("finding_group")
+    if isinstance(explicit, str) and explicit in _GROUP_ORDER:
+        return explicit
+    cat = str(item.get("category", "")).strip().lower()
+    if cat in {"actual bugs", "actual bug", "syntax error", "logical bug", "runtime error", "edge case"}:
+        return "Actual Bugs"
+    if cat in {"security", "security vulnerabilities", "security vulnerability"}:
+        return "Security Vulnerabilities"
+    if cat in {"performance", "performance issues", "performance issue"}:
+        return "Performance Issues"
+    return "Code Quality / Suggestions"
+
+
 def render_detailed_findings(
     findings: list[dict[str, Any]],
     *,
@@ -458,7 +480,7 @@ def render_detailed_findings(
     jump_state_key: str,
     language: str = "python",
 ) -> None:
-    """Render detailed line-by-line issue cards with Jump-to-Line and Copy buttons."""
+    """Render detailed line-by-line issue cards grouped by classification with Jump-to-Line and Copy buttons."""
     st.caption(
         "Findings are evidence-based signals, not an exhaustive guarantee that all bugs were found."
     )
@@ -473,7 +495,20 @@ def render_detailed_findings(
         st.success("No issues match the selected filters.")
         return
 
-    for idx, item in enumerate(filtered, start=1):
+    grouped: dict[str, list[dict[str, Any]]] = {group: [] for group in _GROUP_ORDER}
+    for item in filtered:
+        grouped[_resolve_finding_group(item)].append(item)
+
+    ordered_items: list[tuple[str, dict[str, Any]]] = []
+    for group_name in _GROUP_ORDER:
+        for item in grouped[group_name]:
+            ordered_items.append((group_name, item))
+
+    last_group: str | None = None
+    for idx, (group_name, item) in enumerate(ordered_items, start=1):
+        if group_name != last_group:
+            st.markdown(f"#### {group_name} ({len(grouped[group_name])})")
+            last_group = group_name
         sev = str(item.get("severity", "Low"))
         cat = str(item.get("category", "General"))
         fname = str(item.get("file_name") or default_file)
