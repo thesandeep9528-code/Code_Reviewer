@@ -12,6 +12,7 @@ from app.api.dependencies import get_github_client, get_hybrid_llm_client
 from app.core.config import Settings, get_settings
 from app.main import create_app
 from app.services.github_client import GitHubClient
+from app.services.github_review_service import clear_github_repo_cache
 from app.services.hybrid_llm_client import OpenAIHybridReviewClient
 from tests.conftest import make_chat_completion
 
@@ -57,11 +58,13 @@ async def github_test_setup(
     app.dependency_overrides[get_github_client] = lambda: gh_client
     app.dependency_overrides[get_hybrid_llm_client] = lambda: hybrid_client
 
+    clear_github_repo_cache()
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=app), base_url="http://test"
     ) as client:
         yield client, routes
 
+    clear_github_repo_cache()
     await gh_http.aclose()
     app.dependency_overrides.clear()
 
@@ -343,3 +346,238 @@ async def test_github_commit_fix_success_and_missing_token(
     assert ok_resp.status_code == 200
     assert ok_resp.json()["commit_sha"] == "deadbeef1234"
     assert "deadbeef1234" in ok_resp.json()["commit_url"]
+
+
+async def test_github_token_auth_header_and_no_leak(
+    test_settings: Settings, mock_openai_sdk: MagicMock
+) -> None:
+    """GITHUB_TOKEN is sent as Bearer auth on public repo GETs and never leaked."""
+    clear_github_repo_cache()
+    captured_auth: list[str | None] = []
+    secret_token = "ghp_super_secret_test_token_12345"
+    authed_settings = test_settings.model_copy(update={"github_token": secret_token})
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        captured_auth.append(request.headers.get("Authorization"))
+        url = str(request.url)
+        if url == "https://api.github.com/repos/octocat/authed":
+            return httpx.Response(
+                200,
+                json={"full_name": "octocat/authed", "default_branch": "main", "private": False},
+            )
+        if url == "https://api.github.com/repos/octocat/authed/git/trees/main?recursive=1":
+            return httpx.Response(
+                200,
+                json={"tree": [{"path": "app.py", "type": "blob", "size": 20}]},
+            )
+        return httpx.Response(
+            429,
+            json={"message": "API rate limit exceeded"},
+            headers={"Retry-After": "45"},
+        )
+
+    gh_http = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    app = create_app()
+    gh_client = GitHubClient(settings=authed_settings, http_client=gh_http)
+    hybrid_client = OpenAIHybridReviewClient(
+        settings=authed_settings, client=mock_openai_sdk
+    )
+    app.dependency_overrides[get_settings] = lambda: authed_settings
+    app.dependency_overrides[get_github_client] = lambda: gh_client
+    app.dependency_overrides[get_hybrid_llm_client] = lambda: hybrid_client
+
+    try:
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="http://test"
+        ) as client:
+            resp = await client.post(
+                "/api/v1/github-review/files",
+                json={"repo_url": "https://github.com/octocat/authed"},
+            )
+            assert resp.status_code == 200
+            assert captured_auth == [f"Bearer {secret_token}", f"Bearer {secret_token}"]
+            assert secret_token not in resp.text
+
+            inspect_resp = await client.post(
+                "/api/v1/github-review/inspect",
+                json={
+                    "repo_url": "https://github.com/octocat/authed",
+                    "selected_files": ["app.py"],
+                },
+            )
+            assert inspect_resp.status_code == 429
+            assert secret_token not in inspect_resp.text
+    finally:
+        clear_github_repo_cache()
+        await gh_http.aclose()
+        app.dependency_overrides.clear()
+
+
+async def test_github_rate_limit_429_retry_after_and_reset_headers(
+    github_test_setup: tuple[httpx.AsyncClient, dict],
+) -> None:
+    """HTTP 429 with Retry-After and 403 with X-RateLimit-Reset produce clear messages."""
+    client, routes = github_test_setup
+
+    routes["https://api.github.com/repos/octocat/limited"] = (
+        429,
+        {"message": "Too many requests"},
+        {"Retry-After": "60"},
+    )
+    resp_429 = await client.post(
+        "/api/v1/github-review/files",
+        json={"repo_url": "https://github.com/octocat/limited"},
+    )
+    assert resp_429.status_code == 429
+    body_429 = resp_429.json()
+    assert body_429["error_code"] == "github_rate_limit"
+    assert "Retry after 60 second(s)." in body_429["detail"]
+    assert "GITHUB_TOKEN" in body_429["detail"]
+
+    routes["https://api.github.com/repos/octocat/resetinfo"] = (
+        403,
+        {"message": "API rate limit exceeded"},
+        {"X-RateLimit-Remaining": "0", "X-RateLimit-Reset": "1893456000"},
+    )
+    resp_403 = await client.post(
+        "/api/v1/github-review/files",
+        json={"repo_url": "https://github.com/octocat/resetinfo"},
+    )
+    assert resp_403.status_code == 429
+    body_403 = resp_403.json()
+    assert body_403["error_code"] == "github_rate_limit"
+    assert "2030-01-01 00:00:00 UTC" in body_403["detail"]
+    assert "GITHUB_TOKEN" in body_403["detail"]
+
+
+async def test_github_rate_limit_429_short_retry_after_recovers(
+    test_settings: Settings, mock_openai_sdk: MagicMock
+) -> None:
+    """Short Retry-After (<= 2s) on HTTP 429 retries once and succeeds."""
+    clear_github_repo_cache()
+    calls: dict[str, int] = {"repo": 0}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        url = str(request.url)
+        if url == "https://api.github.com/repos/octocat/retryok":
+            calls["repo"] += 1
+            if calls["repo"] == 1:
+                return httpx.Response(
+                    429,
+                    json={"message": "Secondary rate limit"},
+                    headers={"Retry-After": "1"},
+                )
+            return httpx.Response(
+                200,
+                json={"full_name": "octocat/retryok", "default_branch": "main", "private": False},
+            )
+        if url == "https://api.github.com/repos/octocat/retryok/git/trees/main?recursive=1":
+            return httpx.Response(
+                200,
+                json={"tree": [{"path": "main.py", "type": "blob", "size": 10}]},
+            )
+        return httpx.Response(404, json={"message": "Not Found"})
+
+    gh_http = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    app = create_app()
+    gh_client = GitHubClient(settings=test_settings, http_client=gh_http)
+    hybrid_client = OpenAIHybridReviewClient(
+        settings=test_settings, client=mock_openai_sdk
+    )
+    app.dependency_overrides[get_settings] = lambda: test_settings
+    app.dependency_overrides[get_github_client] = lambda: gh_client
+    app.dependency_overrides[get_hybrid_llm_client] = lambda: hybrid_client
+
+    try:
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="http://test"
+        ) as client:
+            resp = await client.post(
+                "/api/v1/github-review/files",
+                json={"repo_url": "https://github.com/octocat/retryok"},
+            )
+            assert resp.status_code == 200
+            assert calls["repo"] == 2
+            assert resp.json()["supported_files"] == ["main.py"]
+    finally:
+        clear_github_repo_cache()
+        await gh_http.aclose()
+        app.dependency_overrides.clear()
+
+
+async def test_github_repo_listing_and_file_content_cached(
+    test_settings: Settings, mock_openai_sdk: MagicMock
+) -> None:
+    """Repo metadata, file tree, and inspected file contents are cached across endpoints."""
+    clear_github_repo_cache()
+    _mock_ai_ok(mock_openai_sdk, improved="def add(a: int, b: int) -> int:\n    return a + b\n")
+    call_counts: dict[str, int] = {"repo": 0, "tree": 0, "content": 0}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        url = str(request.url)
+        if url == "https://api.github.com/repos/octocat/cachedrepo":
+            call_counts["repo"] += 1
+            return httpx.Response(
+                200,
+                json={"full_name": "octocat/cachedrepo", "default_branch": "main", "private": False},
+            )
+        if url == "https://api.github.com/repos/octocat/cachedrepo/git/trees/main?recursive=1":
+            call_counts["tree"] += 1
+            return httpx.Response(
+                200,
+                json={"tree": [{"path": "calc.py", "type": "blob", "size": 50}]},
+            )
+        if url == "https://api.github.com/repos/octocat/cachedrepo/contents/calc.py?ref=main":
+            call_counts["content"] += 1
+            return httpx.Response(
+                200,
+                json={
+                    "type": "file",
+                    "encoding": "base64",
+                    "content": _b64("def add(a, b):\n    return a + b\n"),
+                },
+            )
+        return httpx.Response(404, json={"message": "Not Found"})
+
+    gh_http = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    app = create_app()
+    gh_client = GitHubClient(settings=test_settings, http_client=gh_http)
+    hybrid_client = OpenAIHybridReviewClient(
+        settings=test_settings, client=mock_openai_sdk
+    )
+    app.dependency_overrides[get_settings] = lambda: test_settings
+    app.dependency_overrides[get_github_client] = lambda: gh_client
+    app.dependency_overrides[get_hybrid_llm_client] = lambda: hybrid_client
+
+    try:
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="http://test"
+        ) as client:
+            r1 = await client.post(
+                "/api/v1/github-review/files",
+                json={"repo_url": "https://github.com/octocat/cachedrepo"},
+            )
+            assert r1.status_code == 200
+
+            r2 = await client.post(
+                "/api/v1/github-review/inspect",
+                json={
+                    "repo_url": "https://github.com/octocat/cachedrepo",
+                    "selected_files": ["calc.py"],
+                },
+            )
+            assert r2.status_code == 200
+
+            r3 = await client.post(
+                "/api/v1/github-review",
+                json={
+                    "repo_url": "https://github.com/octocat/cachedrepo",
+                    "selected_files": ["calc.py"],
+                },
+            )
+            assert r3.status_code == 200
+            assert call_counts == {"repo": 1, "tree": 1, "content": 1}
+    finally:
+        clear_github_repo_cache()
+        await gh_http.aclose()
+        app.dependency_overrides.clear()

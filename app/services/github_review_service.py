@@ -3,6 +3,8 @@
 import asyncio
 import logging
 from pathlib import PurePosixPath
+import threading
+import time
 
 from app.core.config import Settings
 from app.core.exceptions import (
@@ -24,6 +26,7 @@ from app.schemas.github_review import (
     GitHubReviewRequest,
     GitHubReviewResponse,
     ProblematicFileSummary,
+    RepositoryInfo,
     SkippedFile,
     parse_github_repo_url,
 )
@@ -65,6 +68,113 @@ _GENERATED_FILE_SUFFIXES = (
 )
 
 
+class GitHubRepoCache:
+    """Thread-safe TTL cache for GitHub repository metadata, file trees, and contents."""
+
+    def __init__(self, ttl_seconds: float = 300.0, max_entries: int = 128) -> None:
+        self._ttl_seconds = ttl_seconds
+        self._max_entries = max_entries
+        self._lock = threading.Lock()
+        self._trees: dict[
+            tuple[str, str, str],
+            tuple[float, RepositoryInfo, list[dict[str, object]]],
+        ] = {}
+        self._files: dict[
+            tuple[str, str, str, str, str],
+            tuple[float, str],
+        ] = {}
+
+    def get_tree(
+        self, base_url: str, owner: str, repo_name: str
+    ) -> tuple[RepositoryInfo, list[dict[str, object]]] | None:
+        key = (base_url.rstrip("/"), owner.lower(), repo_name.lower())
+        now = time.monotonic()
+        with self._lock:
+            entry = self._trees.get(key)
+            if entry is None:
+                return None
+            expires_at, repo_info, raw_tree = entry
+            if now >= expires_at:
+                self._trees.pop(key, None)
+                return None
+            return repo_info, raw_tree
+
+    def set_tree(
+        self,
+        base_url: str,
+        owner: str,
+        repo_name: str,
+        repo_info: RepositoryInfo,
+        raw_tree: list[dict[str, object]],
+    ) -> None:
+        key = (base_url.rstrip("/"), owner.lower(), repo_name.lower())
+        expires_at = time.monotonic() + self._ttl_seconds
+        with self._lock:
+            if len(self._trees) >= self._max_entries and key not in self._trees:
+                oldest_key = next(iter(self._trees))
+                self._trees.pop(oldest_key, None)
+            self._trees[key] = (expires_at, repo_info, raw_tree)
+
+    def get_file(
+        self, base_url: str, owner: str, repo_name: str, branch: str, file_path: str
+    ) -> str | None:
+        key = (base_url.rstrip("/"), owner.lower(), repo_name.lower(), branch, file_path)
+        now = time.monotonic()
+        with self._lock:
+            entry = self._files.get(key)
+            if entry is None:
+                return None
+            expires_at, content = entry
+            if now >= expires_at:
+                self._files.pop(key, None)
+                return None
+            return content
+
+    def set_file(
+        self,
+        base_url: str,
+        owner: str,
+        repo_name: str,
+        branch: str,
+        file_path: str,
+        content: str,
+    ) -> None:
+        key = (base_url.rstrip("/"), owner.lower(), repo_name.lower(), branch, file_path)
+        expires_at = time.monotonic() + self._ttl_seconds
+        with self._lock:
+            if len(self._files) >= self._max_entries * 4 and key not in self._files:
+                oldest_key = next(iter(self._files))
+                self._files.pop(oldest_key, None)
+            self._files[key] = (expires_at, content)
+
+    def invalidate_repo(self, base_url: str, owner: str, repo_name: str) -> None:
+        normalized_base = base_url.rstrip("/")
+        owner_l = owner.lower()
+        repo_l = repo_name.lower()
+        with self._lock:
+            self._trees.pop((normalized_base, owner_l, repo_l), None)
+            stale_file_keys = [
+                k
+                for k in self._files
+                if k[0] == normalized_base and k[1] == owner_l and k[2] == repo_l
+            ]
+            for k in stale_file_keys:
+                self._files.pop(k, None)
+
+    def clear(self) -> None:
+        with self._lock:
+            self._trees.clear()
+            self._files.clear()
+
+
+_DEFAULT_REPO_CACHE = GitHubRepoCache()
+
+
+def clear_github_repo_cache() -> None:
+    """Clear the shared GitHub repository metadata and file listing cache."""
+    _DEFAULT_REPO_CACHE.clear()
+
+
 class GitHubReviewService:
     """Orchestrates public GitHub repository inspection and file-level hybrid reviews."""
 
@@ -73,20 +183,61 @@ class GitHubReviewService:
         settings: Settings,
         github_client: GitHubClient,
         hybrid_review_service: HybridReviewService,
+        repo_cache: GitHubRepoCache | None = None,
     ) -> None:
         self._settings = settings
         self._github_client = github_client
         self._hybrid_review_service = hybrid_review_service
+        self._repo_cache = repo_cache or _DEFAULT_REPO_CACHE
+
+    async def _get_repo_info_and_tree(
+        self, owner: str, repo_name: str
+    ) -> tuple[RepositoryInfo, list[dict[str, object]]]:
+        """Return cached repository metadata and file tree, fetching from GitHub on miss."""
+        cached = self._repo_cache.get_tree(
+            self._settings.github_api_base_url, owner, repo_name
+        )
+        if cached is not None:
+            return cached
+
+        repo_info = await self._github_client.fetch_repository_info(owner, repo_name)
+        raw_tree = await self._github_client.fetch_file_tree(
+            owner, repo_name, repo_info.default_branch
+        )
+        self._repo_cache.set_tree(
+            self._settings.github_api_base_url, owner, repo_name, repo_info, raw_tree
+        )
+        return repo_info, raw_tree
+
+    async def _get_file_content(
+        self, owner: str, repo_name: str, branch: str, file_path: str
+    ) -> str:
+        """Return cached file content or fetch it from GitHub on cache miss."""
+        cached = self._repo_cache.get_file(
+            self._settings.github_api_base_url, owner, repo_name, branch, file_path
+        )
+        if cached is not None:
+            return cached
+
+        content = await self._github_client.fetch_file_content(
+            owner, repo_name, branch, file_path
+        )
+        self._repo_cache.set_file(
+            self._settings.github_api_base_url,
+            owner,
+            repo_name,
+            branch,
+            file_path,
+            content,
+        )
+        return content
 
     async def list_repository_files(
         self, request: GitHubFilesRequest
     ) -> GitHubFilesResponse:
         """Fetch repository metadata and return filtered supported source files."""
         owner, repo_name = parse_github_repo_url(request.repo_url)
-        repo_info = await self._github_client.fetch_repository_info(owner, repo_name)
-        raw_tree = await self._github_client.fetch_file_tree(
-            owner, repo_name, repo_info.default_branch
-        )
+        repo_info, raw_tree = await self._get_repo_info_and_tree(owner, repo_name)
         supported_entries, _ = self._filter_tree(raw_tree)
         supported_paths = [path for path, _ in supported_entries]
         return GitHubFilesResponse(
@@ -101,10 +252,7 @@ class GitHubReviewService:
     ) -> GitHubInspectResponse:
         """Fetch selected GitHub sources and inspect their language before review."""
         owner, repo_name = parse_github_repo_url(request.repo_url)
-        repo_info = await self._github_client.fetch_repository_info(owner, repo_name)
-        raw_tree = await self._github_client.fetch_file_tree(
-            owner, repo_name, repo_info.default_branch
-        )
+        repo_info, raw_tree = await self._get_repo_info_and_tree(owner, repo_name)
         supported_entries, skipped_files = self._filter_tree(raw_tree)
         supported_paths = [path for path, _ in supported_entries]
         selected_paths = self._select_files(
@@ -116,7 +264,7 @@ class GitHubReviewService:
 
         async def inspect_file(file_path: str) -> GitHubFileInspection:
             async with semaphore:
-                content = await self._github_client.fetch_file_content(
+                content = await self._get_file_content(
                     owner, repo_name, repo_info.default_branch, file_path
                 )
             if not content.strip():
@@ -175,6 +323,9 @@ class GitHubReviewService:
             commit_message=request.commit_message,
             token=token,
         )
+        self._repo_cache.invalidate_repo(
+            self._settings.github_api_base_url, owner, repo_name
+        )
         return GitHubCommitResponse(
             file_path=request.file_path,
             branch=request.branch,
@@ -188,10 +339,7 @@ class GitHubReviewService:
     ) -> GitHubReviewResponse:
         """Fetch repository tree, filter supported files, and review selections."""
         owner, repo_name = parse_github_repo_url(request.repo_url)
-        repo_info = await self._github_client.fetch_repository_info(owner, repo_name)
-        raw_tree = await self._github_client.fetch_file_tree(
-            owner, repo_name, repo_info.default_branch
-        )
+        repo_info, raw_tree = await self._get_repo_info_and_tree(owner, repo_name)
 
         supported_entries, skipped_files = self._filter_tree(raw_tree)
         supported_paths = [path for path, _ in supported_entries]
@@ -208,7 +356,7 @@ class GitHubReviewService:
         async def _fetch_single_file(file_path: str) -> tuple[str, str | None]:
             async with semaphore:
                 try:
-                    return file_path, await self._github_client.fetch_file_content(
+                    return file_path, await self._get_file_content(
                         owner, repo_name, repo_info.default_branch, file_path
                     )
                 except (GitHubRepositoryNotFoundError, GitHubServiceError) as exc:

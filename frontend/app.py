@@ -87,12 +87,18 @@ def _api_request(
 
     if response.status_code >= 400:
         if not silent:
+            error_code = ""
             try:
                 err_body = response.json()
                 detail = err_body.get("detail") or err_body
+                if isinstance(err_body, dict):
+                    error_code = str(err_body.get("error_code", ""))
             except ValueError:
                 detail = response.text
-            st.error(f"Backend error (HTTP {response.status_code}): {detail}")
+            if response.status_code == 429 or error_code == "github_rate_limit":
+                st.error(f"GitHub API rate limit reached: {detail}")
+            else:
+                st.error(f"Backend error (HTTP {response.status_code}): {detail}")
         return None
 
     return response.json()

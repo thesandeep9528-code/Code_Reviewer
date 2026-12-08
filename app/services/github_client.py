@@ -2,7 +2,9 @@
 
 import asyncio
 import base64
+from datetime import datetime, timezone
 import logging
+import time
 from urllib.parse import quote
 
 import httpx
@@ -204,6 +206,22 @@ class GitHubClient:
                         response = await client.request(
                             method, url, headers=headers, json=json_body
                         )
+                if (
+                    response.status_code == 429
+                    and method == "GET"
+                    and attempt < max_attempts
+                ):
+                    retry_after = self._parse_retry_after_seconds(
+                        response.headers.get("Retry-After")
+                    )
+                    if retry_after is not None and 0 < retry_after <= 2:
+                        logger.warning(
+                            "GitHub API returned 429 (%s); retrying after %ds.",
+                            context,
+                            retry_after,
+                        )
+                        await asyncio.sleep(retry_after)
+                        continue
                 break
             except httpx.TimeoutException as exc:
                 logger.warning(
@@ -249,7 +267,45 @@ class GitHubClient:
         return payload
 
     @staticmethod
-    def _check_response_errors(response: httpx.Response, *, context: str) -> None:
+    def _parse_retry_after_seconds(raw_value: str | None) -> int | None:
+        """Parse an integer Retry-After header value into non-negative seconds."""
+        if not raw_value:
+            return None
+        text = raw_value.strip()
+        if text.isdigit():
+            return max(0, int(text))
+        return None
+
+    @classmethod
+    def _format_rate_limit_message(cls, response: httpx.Response) -> str:
+        """Build a clear, token-safe rate limit message from GitHub response headers."""
+        parts = ["GitHub API rate limit exceeded."]
+
+        retry_after = cls._parse_retry_after_seconds(response.headers.get("Retry-After"))
+        reset_raw = (response.headers.get("X-RateLimit-Reset") or "").strip()
+
+        if retry_after is not None:
+            parts.append(f"Retry after {retry_after} second(s).")
+        elif reset_raw:
+            try:
+                reset_ts = int(float(reset_raw))
+                wait_seconds = max(0, int(reset_ts - time.time()))
+                reset_utc = datetime.fromtimestamp(
+                    reset_ts, tz=timezone.utc
+                ).strftime("%Y-%m-%d %H:%M:%S UTC")
+                parts.append(
+                    f"Rate limit resets at {reset_utc} (in ~{wait_seconds} second(s))."
+                )
+            except (ValueError, OverflowError, OSError):
+                pass
+
+        parts.append(
+            "Configure a valid GITHUB_TOKEN environment variable to increase your GitHub API rate limit."
+        )
+        return " ".join(parts)
+
+    @classmethod
+    def _check_response_errors(cls, response: httpx.Response, *, context: str) -> None:
         if response.status_code == 404:
             raise GitHubRepositoryNotFoundError(
                 f"GitHub resource not found ({context}). Ensure the repository is public."
@@ -260,9 +316,7 @@ class GitHubClient:
             response.status_code == 403
             and (remaining == "0" or "rate limit" in response.text.lower())
         ):
-            raise GitHubRateLimitError(
-                "GitHub API rate limit exceeded. Please try again later."
-            )
+            raise GitHubRateLimitError(cls._format_rate_limit_message(response))
 
         if response.status_code == 403:
             raise GitHubServiceError(
