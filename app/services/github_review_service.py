@@ -427,10 +427,12 @@ class GitHubReviewService:
                 (file_path, content, language, review_filename)
             )
 
+        review_semaphore = asyncio.Semaphore(3)
+
         async def _review_single_file(
             file_path: str, content: str, language: str, review_filename: str
         ) -> FileReviewResult:
-            async with semaphore:
+            async with review_semaphore:
                 review = await self._hybrid_review_service.review_code(
                     HybridReviewRequest(
                         code=content,

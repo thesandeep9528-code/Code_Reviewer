@@ -309,6 +309,7 @@ class HybridReviewService:
         if ai_output is not None:
             for ai_item in ai_output.additional_findings:
                 if HybridReviewService._overlaps_static(ai_item, static_findings):
+                    HybridReviewService._enrich_overlapping_static(ai_item, consolidated)
                     continue
                 if HybridReviewService._is_destructive_or_false_positive_ai_finding(
                     ai_item
@@ -440,6 +441,28 @@ class HybridReviewService:
             ):
                 return True
         return False
+
+    @staticmethod
+    def _enrich_overlapping_static(
+        ai_item: AIAdditionalFinding, consolidated: list[HybridFinding]
+    ) -> None:
+        """Preserve replacement code from an overlapping AI finding on the consolidated static finding."""
+        if not ai_item.suggested_replacement_code:
+            return
+        for item in consolidated:
+            if item.source != "Static Analysis":
+                continue
+            if item.line_number == ai_item.line_number and not item.suggested_replacement_code:
+                item.suggested_replacement_code = ai_item.suggested_replacement_code
+                if not item.original_code_snippet and ai_item.original_code_snippet:
+                    item.original_code_snippet = ai_item.original_code_snippet
+                if not item.end_line_number and ai_item.end_line_number:
+                    item.end_line_number = ai_item.end_line_number
+                if not item.why_is_it_wrong and ai_item.why_is_it_wrong:
+                    item.why_is_it_wrong = ai_item.why_is_it_wrong
+                if not item.why_replacement_is_better and ai_item.why_replacement_is_better:
+                    item.why_replacement_is_better = ai_item.why_replacement_is_better
+                break
 
     @staticmethod
     def _meaningful_terms(text: str) -> set[str]:
@@ -619,7 +642,32 @@ class HybridReviewService:
         if orig_defs >= 2 and imp_defs < orig_defs:
             return True
 
+        if len(orig_lines) >= 15 and len(imp_lines) < len(orig_lines) * 0.60:
+            return True
         if len(orig_lines) >= 8 and len(imp_lines) < len(orig_lines) * 0.50:
+            return True
+
+        orig_imports = len(
+            re.findall(
+                r"^\s*(?:import\s+\w|from\s+\S+\s+import\s+|#include\s+[<\"])",
+                original,
+                re.MULTILINE,
+            )
+        )
+        imp_imports = len(
+            re.findall(
+                r"^\s*(?:import\s+\w|from\s+\S+\s+import\s+|#include\s+[<\"])",
+                improved,
+                re.MULTILINE,
+            )
+        )
+        if orig_imports >= 2 and (imp_imports == 0 or imp_imports < orig_imports * 0.30):
+            return True
+
+        placeholder_re = re.compile(
+            r"(?m)^\s*(?:#\s*\.\.\.|//\s*\.\.\.|/\*\s*\.\.\.\s*\*/|\.\.\.\s*$)"
+        )
+        if placeholder_re.search(improved) and not placeholder_re.search(original):
             return True
 
         orig_docs = original.count('"""') + original.count("'''")

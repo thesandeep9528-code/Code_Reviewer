@@ -107,18 +107,20 @@ def build_suggested_code(
             if snippet_lines and [l.strip() for l in source_lines] != [
                 l.strip() for l in snippet_lines
             ]:
-                continue
-        elif valid_start and end is None:
+                valid_range = False
+        if not valid_range and valid_start and end is None:
             inferred_end = start + len(snippet_lines) - 1 if snippet_lines else start
             if inferred_end > len(original_lines):
-                continue
-            source_lines = original_lines[start - 1 : inferred_end]
-            if snippet_lines and [l.strip() for l in source_lines] != [
-                l.strip() for l in snippet_lines
-            ]:
-                continue
-            end = inferred_end
-        else:
+                valid_range = False
+            else:
+                source_lines = original_lines[start - 1 : inferred_end]
+                if snippet_lines and [l.strip() for l in source_lines] != [
+                    l.strip() for l in snippet_lines
+                ]:
+                    valid_range = False
+                else:
+                    end = inferred_end
+        if not valid_range:
             if not snippet_lines:
                 continue
             matches = [

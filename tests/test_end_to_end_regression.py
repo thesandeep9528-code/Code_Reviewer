@@ -361,3 +361,168 @@ async def test_before_after_python_js_and_cpp_with_wrong_language_guard(
                 assert "min-width: 640px" in rendered_html[0]
     finally:
         app.dependency_overrides.clear()
+
+
+async def test_github_multi_file_before_after_preserves_imports_and_renders_each_file(
+    test_settings: Settings,
+    mock_openai_sdk: MagicMock,
+    monkeypatch: object,
+) -> None:
+    """GitHub multi-file review produces real Before/After diffs for every file and rejects truncated rewrites."""
+    clear_github_repo_cache()
+    py_source = (
+        '"""Service module."""\n\n'
+        "import json\n"
+        "import logging\n\n"
+        "def parse_ratio(raw: str, denom: int) -> float:\n"
+        "    data = json.loads(raw)\n"
+        "    return data['value'] / denom\n"
+    )
+    js_source = (
+        "function isReady(flag) {\n"
+        "  return flag == true;\n"
+        "}\n"
+    )
+
+    def github_handler(request: httpx.Request) -> httpx.Response:
+        url = str(request.url)
+        if url == "https://api.github.com/repos/octocat/multifile":
+            return httpx.Response(
+                200,
+                json={"full_name": "octocat/multifile", "default_branch": "main", "private": False},
+            )
+        if url == "https://api.github.com/repos/octocat/multifile/git/trees/main?recursive=1":
+            return httpx.Response(
+                200,
+                json={
+                    "tree": [
+                        {"path": "service.py", "type": "blob", "size": len(py_source)},
+                        {"path": "ready.js", "type": "blob", "size": len(js_source)},
+                    ]
+                },
+            )
+        if url == "https://api.github.com/repos/octocat/multifile/contents/service.py?ref=main":
+            return httpx.Response(
+                200,
+                json={
+                    "type": "file",
+                    "encoding": "base64",
+                    "content": base64.b64encode(py_source.encode("utf-8")).decode("ascii"),
+                },
+            )
+        if url == "https://api.github.com/repos/octocat/multifile/contents/ready.js?ref=main":
+            return httpx.Response(
+                200,
+                json={
+                    "type": "file",
+                    "encoding": "base64",
+                    "content": base64.b64encode(js_source.encode("utf-8")).decode("ascii"),
+                },
+            )
+        return httpx.Response(404, json={"message": "Not Found"})
+
+    gh_http = httpx.AsyncClient(transport=httpx.MockTransport(github_handler))
+    app = create_app()
+    app.dependency_overrides[get_settings] = lambda: test_settings
+    app.dependency_overrides[get_github_client] = lambda: GitHubClient(
+        settings=test_settings, http_client=gh_http
+    )
+    app.dependency_overrides[get_hybrid_llm_client] = lambda: OpenAIHybridReviewClient(
+        settings=test_settings, client=mock_openai_sdk
+    )
+
+    def _dynamic_llm_response(**kwargs: object) -> object:
+        messages = kwargs.get("messages") or []
+        user_msg = str(messages[-1]) if messages else ""
+        if "service.py" in user_msg:
+            return make_chat_completion(
+                json.dumps(
+                    {
+                        "summary": "Zero-division risk in parse_ratio.",
+                        "static_assessments": [],
+                        "additional_findings": [
+                            {
+                                "severity": "High",
+                                "category": "Edge Case",
+                                "line_number": 8,
+                                "original_code_snippet": "    return data['value'] / denom",
+                                "explanation": "denom can be zero.",
+                                "why_is_it_wrong": "Raises ZeroDivisionError.",
+                                "suggested_fix": "Guard denom == 0.",
+                                "suggested_replacement_code": "    return data['value'] / denom if denom else 0.0",
+                            }
+                        ],
+                        "improved_code": "def parse_ratio(raw: str, denom: int) -> float:\n    return 0.0\n",
+                    }
+                )
+            )
+        return make_chat_completion(
+            json.dumps(
+                {
+                    "summary": "Loose equality in isReady.",
+                    "static_assessments": [],
+                    "additional_findings": [
+                        {
+                            "severity": "Low",
+                            "category": "Logical Bug",
+                            "line_number": 2,
+                            "original_code_snippet": "  return flag == true;",
+                            "explanation": "Use strict equality.",
+                            "why_is_it_wrong": "Type coercion.",
+                            "suggested_fix": "Use ===.",
+                            "suggested_replacement_code": "  return flag === true;",
+                        }
+                    ],
+                    "improved_code": "",
+                }
+            )
+        )
+
+    mock_openai_sdk.chat.completions.create.side_effect = _dynamic_llm_response
+
+    rendered_html: list[str] = []
+    monkeypatch.setattr(  # type: ignore[attr-defined]
+        "frontend.components.components.html",
+        lambda body, **kw: rendered_html.append(str(body)),
+    )
+    monkeypatch.setattr("frontend.components.st.caption", lambda *a, **kw: None)  # type: ignore[attr-defined]
+
+    try:
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="http://test"
+        ) as client:
+            resp = await client.post(
+                "/api/v1/github-review",
+                json={
+                    "repo_url": "https://github.com/octocat/multifile",
+                    "selected_files": ["service.py", "ready.js"],
+                },
+            )
+            assert resp.status_code == 200
+            file_results = resp.json()["file_results"]
+            assert len(file_results) == 2
+
+            for fr in file_results:
+                rev = fr["review"]
+                assert rev["corrected_code"] != rev["original_code"]
+                assert rev["diff_output"]
+                if fr["file_path"] == "service.py":
+                    assert "import json" in rev["corrected_code"]
+                    assert "import logging" in rev["corrected_code"]
+                    assert "if denom else 0.0" in rev["corrected_code"]
+
+                rendered_html.clear()
+                _, findings, ui_orig, ui_impr = normalize_report_fields(rev, fr["file_path"])
+                render_side_by_side_comparison(
+                    original_code=ui_orig,
+                    improved_code=ui_impr,
+                    findings=findings,
+                    language=fr["review_language"],
+                )
+                assert len(rendered_html) == 1
+                assert "diff-removed" in rendered_html[0]
+                assert "diff-added" in rendered_html[0]
+    finally:
+        clear_github_repo_cache()
+        await gh_http.aclose()
+        app.dependency_overrides.clear()

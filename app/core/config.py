@@ -21,7 +21,7 @@ class Settings(BaseSettings):
 
     openai_api_key: str | None = Field(default=None)
     openai_model: str = Field(default="gpt-4o-mini")
-    openai_timeout_seconds: float = Field(default=30.0, gt=0)
+    openai_timeout_seconds: float = Field(default=45.0, gt=0)
     openai_max_retries: int = Field(default=2, ge=0, le=5)
 
     max_code_length: int = Field(default=50000, ge=100, le=200000)
