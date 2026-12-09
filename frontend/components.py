@@ -316,17 +316,17 @@ def normalize_report_fields(
     original_code = str(data.get("original_code") or "")
     if "issues" in data and "total_findings" not in data:
         findings = list(data.get("issues", []))
-        improved = str(data.get("improved_code") or "")
+        improved = str(data.get("corrected_code") or data.get("improved_code") or "")
     elif "before_after" in data:
         findings = list(data.get("confirmed_issues", [])) + list(
             data.get("possible_improvements", [])
         )
         ba = data.get("before_after") or {}
         original_code = str(ba.get("original_code") or original_code)
-        improved = str(ba.get("suggested_code") or "")
+        improved = str(ba.get("suggested_code") or data.get("corrected_code") or "")
     else:
         findings = list(data.get("findings", []))
-        improved = str(data.get("improved_code") or "")
+        improved = str(data.get("corrected_code") or data.get("improved_code") or "")
 
     for f in findings:
         if not f.get("file_name"):
@@ -863,7 +863,7 @@ def render_side_by_side_comparison(
         .diff-shell {{ width: 100%; overflow: hidden; background: #0d1117; border: 1px solid #30363d; border-radius: 10px; font-family: system-ui,-apple-system,sans-serif; }}
         .diff-toolbar {{ display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 16px; background: #161b22; border-bottom: 1px solid #30363d; font-size: 12.5px; }}
         .diff-legend {{ display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }}
-        .diff-viewport {{ width: 100%; overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain; }}
+        .diff-viewport {{ width: 100%; overflow-x: auto; overflow-y: hidden; -webkit-overflow-scrolling: touch; overscroll-behavior-x: contain; }}
         .diff-columns {{ display: flex; width: 100%; min-width: 640px; }}
         .diff-panel {{ flex: 1 1 0; width: 50%; min-width: 0; overflow: hidden; background: #0d1117; }}
         .diff-panel + .diff-panel {{ border-left: 1px solid #30363d; }}

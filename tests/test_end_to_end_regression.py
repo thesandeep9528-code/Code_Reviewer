@@ -256,3 +256,108 @@ async def test_end_to_end_all_review_modes_and_diff_rendering(
         clear_github_repo_cache()
         await gh_http.aclose()
         app.dependency_overrides.clear()
+
+
+async def test_before_after_python_js_and_cpp_with_wrong_language_guard(
+    test_settings: Settings,
+    mock_openai_sdk: MagicMock,
+    monkeypatch: object,
+) -> None:
+    """Python, JavaScript, and C++ buggy snippets produce real corrected_code, diff_output, and red/green UI."""
+    cases = [
+        (
+            "python",
+            "calc.py",
+            "def div(a, b):\n    return a / b\n",
+            "    return a / b",
+            "    return a / b if b != 0 else 0",
+            "",
+        ),
+        (
+            "javascript",
+            "app.js",
+            "function check(a, b) {\n  return a == b;\n}\n",
+            "  return a == b;",
+            "  return a === b;",
+            "",
+        ),
+        (
+            "cpp",
+            "bank.cpp",
+            '#include <cstring>\nvoid copy_name(char* dst, const char* src) {\n    strcpy(dst, src);\n}\n',
+            "    strcpy(dst, src);",
+            "    std::strncpy(dst, src, 63);",
+            # Simulate LLM returning Python for a C++ file -> must be rejected in favor of C++ patch!
+            "def copy_name(dst, src):\n    return src\n",
+        ),
+    ]
+
+    app = create_app()
+    app.dependency_overrides[get_settings] = lambda: test_settings
+    app.dependency_overrides[get_hybrid_llm_client] = lambda: OpenAIHybridReviewClient(
+        settings=test_settings, client=mock_openai_sdk
+    )
+
+    rendered_html: list[str] = []
+    monkeypatch.setattr(  # type: ignore[attr-defined]
+        "frontend.components.components.html",
+        lambda body, **kw: rendered_html.append(str(body)),
+    )
+    monkeypatch.setattr("frontend.components.st.caption", lambda *a, **kw: None)  # type: ignore[attr-defined]
+
+    try:
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="http://test"
+        ) as client:
+            for lang, fname, orig, orig_line, fixed_line, llm_improved in cases:
+                mock_openai_sdk.chat.completions.create.return_value = make_chat_completion(
+                    json.dumps(
+                        {
+                            "summary": f"Detected issue in {lang}.",
+                            "static_assessments": [],
+                            "additional_findings": [
+                                {
+                                    "severity": "High",
+                                    "category": "Logical Bug" if lang != "cpp" else "Security",
+                                    "line_number": orig.splitlines().index(orig_line) + 1,
+                                    "original_code_snippet": orig_line,
+                                    "explanation": "Buggy line detected.",
+                                    "why_is_it_wrong": "Causes runtime or security failure.",
+                                    "suggested_fix": "Apply safe replacement.",
+                                    "suggested_replacement_code": fixed_line,
+                                }
+                            ],
+                            "improved_code": llm_improved,
+                        }
+                    )
+                )
+                resp = await client.post(
+                    "/api/v1/hybrid-review",
+                    json={"code": orig, "language": lang, "filename": fname},
+                )
+                assert resp.status_code == 200
+                body = resp.json()
+                assert body["original_code"] == orig
+                assert body["corrected_code"] != orig
+                assert fixed_line.strip() in body["corrected_code"]
+                assert body["diff_output"]
+                assert "---" in body["diff_output"]
+                assert "+++" in body["diff_output"]
+
+                rendered_html.clear()
+                _, findings, ui_orig, ui_impr = normalize_report_fields(body, fname)
+                assert ui_orig == orig
+                assert ui_impr == body["corrected_code"]
+                render_side_by_side_comparison(
+                    original_code=ui_orig,
+                    improved_code=ui_impr,
+                    findings=findings,
+                    language=lang,
+                )
+                assert len(rendered_html) == 1
+                assert "diff-removed" in rendered_html[0]
+                assert "diff-added" in rendered_html[0]
+                assert "overflow-x: auto" in rendered_html[0]
+                assert "min-width: 640px" in rendered_html[0]
+    finally:
+        app.dependency_overrides.clear()

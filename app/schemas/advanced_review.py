@@ -2,7 +2,7 @@
 
 from typing import Literal
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 from app.core.languages import normalize_language
 from app.schemas.hybrid_review import (
@@ -140,4 +140,14 @@ class AdvancedReviewResponse(BaseModel):
     )
     complexity_insights: list[ComplexityInsight] = Field(default_factory=list)
     before_after: BeforeAfterComparison
+    corrected_code: str = Field(default="")
+    diff_output: str = Field(default="")
     analysis_limitations: list[str] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def _sync_corrected_and_diff(self) -> "AdvancedReviewResponse":
+        if not self.corrected_code:
+            self.corrected_code = self.before_after.suggested_code
+        if not self.diff_output:
+            self.diff_output = self.before_after.unified_diff
+        return self

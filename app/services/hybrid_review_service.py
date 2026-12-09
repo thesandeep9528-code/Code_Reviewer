@@ -27,6 +27,8 @@ from app.schemas.static_analysis import (
 )
 from app.services.finding_enrichment import (
     build_suggested_code,
+    build_unified_diff,
+    is_language_mismatch,
     validate_and_extract_snippet,
 )
 from app.services.finding_normalizer import FindingNormalizer
@@ -163,9 +165,9 @@ class HybridReviewService:
         improved_code = (
             ai_output.improved_code if ai_output is not None else request.code
         ) or request.code
-        if (
-            ai_output is not None
-            and self._is_destructive_improved_code(request.code, improved_code)
+        if ai_output is not None and (
+            self._is_destructive_improved_code(request.code, improved_code)
+            or is_language_mismatch(improved_code, request.language)
         ):
             improved_code = request.code
         if ai_output is not None and improved_code.strip() == request.code.strip():
@@ -205,7 +207,11 @@ class HybridReviewService:
             findings_by_category=by_category,
             findings_by_group=by_group,
             improved_code=improved_code,
+            corrected_code=improved_code,
             original_code=request.code,
+            diff_output=build_unified_diff(
+                request.code, improved_code, filename=request.filename or "source"
+            ),
             analysis_limitations=limitations,
         )
 

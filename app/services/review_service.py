@@ -11,6 +11,8 @@ from app.prompts.python_review import (
 from app.schemas.review import CodeReviewRequest, CodeReviewResponse
 from app.services.finding_enrichment import (
     build_suggested_code,
+    build_unified_diff,
+    is_language_mismatch,
     validate_and_extract_snippet,
 )
 from app.services.hybrid_review_service import HybridReviewService
@@ -94,7 +96,7 @@ class ReviewService:
 
         if HybridReviewService._is_destructive_improved_code(
             request.code, result.improved_code
-        ):
+        ) or is_language_mismatch(result.improved_code, request.language):
             result.improved_code = request.code
 
         if not result.improved_code.strip() or (
@@ -118,6 +120,10 @@ class ReviewService:
                         "Direct review corrected code matched original code despite valid replacement issues (filename=%s).",
                         request.filename or "<none>",
                     )
+        result.corrected_code = result.improved_code
+        result.diff_output = build_unified_diff(
+            request.code, result.corrected_code, filename=request.filename or "source"
+        )
 
         logger.info(
             "Completed %s code review (quality_score=%d, issues=%d)",

@@ -1,5 +1,6 @@
 """Schemas for Phase 3 hybrid (static + AI) code review."""
 
+import difflib
 from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator, model_validator
@@ -188,5 +189,28 @@ class HybridReviewResponse(BaseModel):
         default_factory=dict
     )
     improved_code: str
+    corrected_code: str = Field(default="")
     original_code: str | None = None
+    diff_output: str = Field(default="")
     analysis_limitations: list[str] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def _sync_corrected_and_diff(self) -> "HybridReviewResponse":
+        if not self.corrected_code and self.improved_code:
+            self.corrected_code = self.improved_code
+        if (
+            not self.diff_output
+            and self.original_code
+            and self.corrected_code
+            and self.original_code.strip() != self.corrected_code.strip()
+        ):
+            self.diff_output = "".join(
+                difflib.unified_diff(
+                    self.original_code.splitlines(keepends=True),
+                    self.corrected_code.splitlines(keepends=True),
+                    fromfile="a/source",
+                    tofile="b/source",
+                    n=3,
+                )
+            )
+        return self

@@ -1,7 +1,10 @@
 """Shared helper for validating line numbers and extracting exact source snippets."""
 
 from collections.abc import Mapping, Sequence
+import difflib
 from typing import Any
+
+from app.services.language_detection import detect_source_language
 
 
 def normalize_multiline_code(code: str) -> str:
@@ -186,3 +189,37 @@ def build_suggested_code(
     if not preview.strip() or preview == normalized_code:
         return None
     return preview
+
+
+def build_unified_diff(
+    original_code: str, corrected_code: str, filename: str = "source"
+) -> str:
+    """Generate a standard unified diff between original and corrected source code."""
+    if not original_code or not corrected_code:
+        return ""
+    if original_code.strip() == corrected_code.strip():
+        return ""
+    label = filename or "source"
+    return "".join(
+        difflib.unified_diff(
+            original_code.splitlines(keepends=True),
+            corrected_code.splitlines(keepends=True),
+            fromfile=f"a/{label}",
+            tofile=f"b/{label}",
+            n=3,
+        )
+    )
+
+
+def is_language_mismatch(code: str, expected_language: str) -> bool:
+    """Return True when corrected code is confidently parsed as a different language."""
+    if not code.strip():
+        return False
+    detection = detect_source_language(code, filename=None)
+    if (
+        detection.detected_language is not None
+        and detection.detected_language != expected_language
+        and expected_language not in detection.parser_candidates
+    ):
+        return True
+    return False

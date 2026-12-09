@@ -1,8 +1,9 @@
 """Request and response schemas for multi-language code review."""
 
+import difflib
 from enum import Enum
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 from app.core.languages import normalize_language
 
@@ -129,10 +130,12 @@ class CodeReviewResponse(BaseModel):
     )
     issues: list[CodeIssue] = Field(default_factory=list)
     improved_code: str = Field(default="")
+    corrected_code: str = Field(default="")
     original_code: str | None = Field(
         default=None,
         description="Original submitted source code for side-by-side comparison.",
     )
+    diff_output: str = Field(default="")
 
     @field_validator("summary")
     @classmethod
@@ -142,3 +145,26 @@ class CodeReviewResponse(BaseModel):
         if not stripped:
             raise ValueError("Field must not be blank.")
         return stripped
+
+    @model_validator(mode="after")
+    def _sync_corrected_and_diff(self) -> "CodeReviewResponse":
+        if not self.corrected_code and self.improved_code:
+            self.corrected_code = self.improved_code
+        elif self.corrected_code and not self.improved_code:
+            self.improved_code = self.corrected_code
+        if (
+            not self.diff_output
+            and self.original_code
+            and self.corrected_code
+            and self.original_code.strip() != self.corrected_code.strip()
+        ):
+            self.diff_output = "".join(
+                difflib.unified_diff(
+                    self.original_code.splitlines(keepends=True),
+                    self.corrected_code.splitlines(keepends=True),
+                    fromfile="a/source",
+                    tofile="b/source",
+                    n=3,
+                )
+            )
+        return self
