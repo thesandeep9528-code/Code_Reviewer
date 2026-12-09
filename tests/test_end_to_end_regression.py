@@ -1,0 +1,258 @@
+"""End-to-end regression suite covering all review modes, diff rendering, GitHub, history, and auth."""
+
+import base64
+import json
+from unittest.mock import MagicMock
+
+import httpx
+
+from app.api.dependencies import (
+    get_advanced_llm_client,
+    get_github_client,
+    get_history_store,
+    get_hybrid_llm_client,
+    get_llm_client,
+    get_user_store,
+)
+from app.core.config import Settings, get_settings
+from app.main import create_app
+from app.services.advanced_llm_client import OpenAIAdvancedReviewClient
+from app.services.auth_store import UserStore
+from app.services.github_client import GitHubClient
+from app.services.github_review_service import clear_github_repo_cache
+from app.services.history_store import ReviewHistoryStore
+from app.services.hybrid_llm_client import OpenAIHybridReviewClient
+from app.services.llm_client import OpenAICodeReviewClient
+from frontend.components import normalize_report_fields, render_side_by_side_comparison
+from tests.conftest import make_chat_completion
+
+
+async def test_end_to_end_all_review_modes_and_diff_rendering(
+    test_settings: Settings,
+    mock_openai_sdk: MagicMock,
+    tmp_path: object,
+    monkeypatch: object,
+) -> None:
+    """Verify Direct, Hybrid, Advanced, GitHub, History, Auth, and Red/Green Diff work together."""
+    clear_github_repo_cache()
+    isolated_settings = test_settings.model_copy(
+        update={
+            "history_file_path": str(tmp_path / "history.json"),  # type: ignore[operator]
+            "auth_users_file_path": str(tmp_path / "users.json"),  # type: ignore[operator]
+            "github_token": "ghp_e2e_test_token",
+        }
+    )
+
+    sample_python = (
+        '"""Payment helper module."""\n\n'
+        "def compute_share(total: float, count: int) -> float:\n"
+        '    """Divide total by count."""\n'
+        "    # Example: total / 0\n"
+        "    return total / count\n"
+    )
+
+    def github_handler(request: httpx.Request) -> httpx.Response:
+        url = str(request.url)
+        if url == "https://api.github.com/repos/octocat/e2e":
+            return httpx.Response(
+                200,
+                json={"full_name": "octocat/e2e", "default_branch": "main", "private": False},
+            )
+        if url == "https://api.github.com/repos/octocat/e2e/git/trees/main?recursive=1":
+            return httpx.Response(
+                200,
+                json={"tree": [{"path": "pay.py", "type": "blob", "size": 120}]},
+            )
+        if url == "https://api.github.com/repos/octocat/e2e/contents/pay.py?ref=main":
+            encoded = base64.b64encode(sample_python.encode("utf-8")).decode("ascii")
+            return httpx.Response(
+                200,
+                json={"type": "file", "encoding": "base64", "content": encoded},
+            )
+        return httpx.Response(404, json={"message": "Not Found"})
+
+    gh_http = httpx.AsyncClient(transport=httpx.MockTransport(github_handler))
+    app = create_app()
+    history_store = ReviewHistoryStore(isolated_settings.history_file_path)
+    user_store = UserStore(isolated_settings.auth_users_file_path)
+
+    app.dependency_overrides[get_settings] = lambda: isolated_settings
+    app.dependency_overrides[get_llm_client] = lambda: OpenAICodeReviewClient(
+        settings=isolated_settings, client=mock_openai_sdk
+    )
+    app.dependency_overrides[get_hybrid_llm_client] = lambda: OpenAIHybridReviewClient(
+        settings=isolated_settings, client=mock_openai_sdk
+    )
+    app.dependency_overrides[get_advanced_llm_client] = lambda: OpenAIAdvancedReviewClient(
+        settings=isolated_settings, client=mock_openai_sdk
+    )
+    app.dependency_overrides[get_github_client] = lambda: GitHubClient(
+        settings=isolated_settings, http_client=gh_http
+    )
+    app.dependency_overrides[get_history_store] = lambda: history_store
+    app.dependency_overrides[get_user_store] = lambda: user_store
+
+    rendered_html: list[str] = []
+    monkeypatch.setattr(  # type: ignore[attr-defined]
+        "frontend.components.components.html",
+        lambda body, **kw: rendered_html.append(str(body)),
+    )
+    monkeypatch.setattr("frontend.components.st.caption", lambda *a, **kw: None)  # type: ignore[attr-defined]
+
+    try:
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="http://test"
+        ) as client:
+            # 1. Auth register & login
+            reg = await client.post(
+                "/api/v1/auth/register",
+                json={
+                    "username": "tester_e2e",
+                    "email": "tester@example.com",
+                    "password": "Password123!",
+                },
+            )
+            assert reg.status_code == 201
+            token = reg.json()["access_token"]
+            me = await client.get(
+                "/api/v1/auth/me", headers={"Authorization": f"Bearer {token}"}
+            )
+            assert me.status_code == 200
+
+            # 2. Direct AI-only review (with comment-line noise + destructive improved_code guarded)
+            mock_openai_sdk.chat.completions.create.return_value = make_chat_completion(
+                json.dumps(
+                    {
+                        "summary": "Missing zero check in compute_share.",
+                        "quality_score": 78,
+                        "issues": [
+                            {
+                                "severity": "Low",
+                                "category": "Code Quality",
+                                "line_number": 5,
+                                "original_code_snippet": "    # Example: total / 0",
+                                "explanation": "Comment mentions division by zero.",
+                                "why_is_it_wrong": "Comment.",
+                                "suggested_fix": "Clarify comment.",
+                            },
+                            {
+                                "severity": "High",
+                                "category": "Edge Case",
+                                "line_number": 6,
+                                "original_code_snippet": "    return total / count",
+                                "explanation": "Division by zero if count == 0.",
+                                "why_is_it_wrong": "Raises ZeroDivisionError.",
+                                "suggested_fix": "Guard count == 0.",
+                                "suggested_replacement_code": "    return total / count if count else 0.0",
+                            },
+                        ],
+                        "improved_code": "def x(): pass\n",  # destructive rewrite
+                    }
+                )
+            )
+            direct_resp = await client.post(
+                "/api/v1/review",
+                json={"code": sample_python, "language": "python", "filename": "pay.py"},
+            )
+            assert direct_resp.status_code == 200
+            direct_body = direct_resp.json()
+            assert len(direct_body["issues"]) == 1  # comment-line issue filtered structurally
+            assert "return total / count if count else 0.0" in direct_body["improved_code"]
+            assert '"""Payment helper module."""' in direct_body["improved_code"]
+
+            # 3. Hybrid review (shifted line number recovered via unique snippet + 4-group classification)
+            mock_openai_sdk.chat.completions.create.return_value = make_chat_completion(
+                json.dumps(
+                    {
+                        "summary": "Zero-division edge case found.",
+                        "static_assessments": [],
+                        "additional_findings": [
+                            {
+                                "severity": "High",
+                                "category": "Edge Case",
+                                "line_number": 4,  # shifted off by 2 lines!
+                                "original_code_snippet": "    return total / count",
+                                "explanation": "count may be zero.",
+                                "why_is_it_wrong": "ZeroDivisionError.",
+                                "suggested_fix": "Check count before dividing.",
+                                "suggested_replacement_code": "    return total / count if count else 0.0",
+                            }
+                        ],
+                        "improved_code": "",
+                    }
+                )
+            )
+            hybrid_resp = await client.post(
+                "/api/v1/hybrid-review",
+                json={"code": sample_python, "language": "python", "filename": "pay.py"},
+            )
+            assert hybrid_resp.status_code == 200
+            hybrid_body = hybrid_resp.json()
+            assert hybrid_body["improved_code"] != hybrid_body["original_code"]
+            assert "return total / count if count else 0.0" in hybrid_body["improved_code"]
+            assert "Actual Bugs" in hybrid_body["findings_by_group"]
+
+            # Frontend red/green diff rendering
+            rendered_html.clear()
+            _, findings, orig, impr = normalize_report_fields(hybrid_body, "pay.py")
+            render_side_by_side_comparison(
+                original_code=orig,
+                improved_code=impr,
+                findings=findings,
+                language="python",
+            )
+            assert len(rendered_html) == 1
+            assert "diff-removed" in rendered_html[0]
+            assert "diff-added" in rendered_html[0]
+
+            # 4. Advanced review
+            mock_openai_sdk.chat.completions.create.return_value = make_chat_completion(
+                json.dumps(
+                    {
+                        "summary": "Advanced review complete.",
+                        "static_assessments": [],
+                        "additional_findings": [
+                            {
+                                "severity": "High",
+                                "category": "Edge Case",
+                                "line_number": 6,
+                                "original_code_snippet": "    return total / count",
+                                "explanation": "count may be zero.",
+                                "why_is_it_wrong": "ZeroDivisionError.",
+                                "suggested_fix": "Guard count.",
+                                "suggested_replacement_code": "    return total / count if count else 0.0",
+                            }
+                        ],
+                        "complexity_insights": [],
+                        "improved_code": "",
+                        "change_explanations": [],
+                    }
+                )
+            )
+            adv_resp = await client.post(
+                "/api/v1/advanced-review",
+                json={"code": sample_python, "language": "python", "filename": "pay.py"},
+            )
+            assert adv_resp.status_code == 200
+            adv_body = adv_resp.json()
+            assert adv_body["before_after"]["suggested_code"] != sample_python
+            assert "---" in adv_body["before_after"]["unified_diff"]
+
+            # 5. GitHub review & History
+            gh_resp = await client.post(
+                "/api/v1/github-review",
+                json={
+                    "repo_url": "https://github.com/octocat/e2e",
+                    "selected_files": ["pay.py"],
+                },
+            )
+            assert gh_resp.status_code == 200
+            assert gh_resp.json()["files_analyzed"] == 1
+
+            hist_resp = await client.get("/api/v1/history")
+            assert hist_resp.status_code == 200
+            assert len(hist_resp.json()) >= 4
+    finally:
+        clear_github_repo_cache()
+        await gh_http.aclose()
+        app.dependency_overrides.clear()

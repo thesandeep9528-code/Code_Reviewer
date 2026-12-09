@@ -332,14 +332,24 @@ class HybridReviewService:
 
         if code is not None:
             doc_lines = get_documentation_line_numbers(code, language)
+            code_lines = code.splitlines()
             filtered_consolidated: list[HybridFinding] = []
             for item in consolidated:
+                raw_snippet = item.original_code_snippet
                 line, end_line, snippet = validate_and_extract_snippet(
                     code=code,
                     line_number=item.line_number,
                     end_line_number=item.end_line_number,
-                    original_code_snippet=item.original_code_snippet,
+                    original_code_snippet=raw_snippet,
                 )
+                if (
+                    line is None
+                    and isinstance(raw_snippet, str)
+                    and raw_snippet.strip()
+                ):
+                    line, end_line, snippet = HybridReviewService._recover_unique_snippet_span(
+                        code_lines, raw_snippet
+                    )
                 item.file_name = filename
                 item.line_number = line
                 item.end_line_number = end_line
@@ -553,6 +563,41 @@ class HybridReviewService:
             return True
 
         return False
+
+    @staticmethod
+    def _recover_unique_snippet_span(
+        code_lines: list[str], raw_snippet: str
+    ) -> tuple[int | None, int | None, str | None]:
+        """Recover 1-based line span when an AI snippet uniquely matches despite a shifted line number."""
+        snippet_lines = raw_snippet.splitlines()
+        if not snippet_lines or len(snippet_lines) > len(code_lines):
+            return None, None, None
+
+        exact_matches = [
+            idx
+            for idx in range(len(code_lines) - len(snippet_lines) + 1)
+            if code_lines[idx : idx + len(snippet_lines)] == snippet_lines
+        ]
+        if len(exact_matches) == 1:
+            start = exact_matches[0] + 1
+            end = start + len(snippet_lines) - 1
+            return start, end, "\n".join(code_lines[start - 1 : end])
+
+        stripped_target = [line.strip() for line in snippet_lines]
+        if not any(stripped_target):
+            return None, None, None
+        stripped_matches = [
+            idx
+            for idx in range(len(code_lines) - len(snippet_lines) + 1)
+            if [line.strip() for line in code_lines[idx : idx + len(snippet_lines)]]
+            == stripped_target
+        ]
+        if len(stripped_matches) == 1:
+            start = stripped_matches[0] + 1
+            end = start + len(snippet_lines) - 1
+            return start, end, "\n".join(code_lines[start - 1 : end])
+
+        return None, None, None
 
     @staticmethod
     def _is_destructive_improved_code(original: str, improved: str) -> bool:

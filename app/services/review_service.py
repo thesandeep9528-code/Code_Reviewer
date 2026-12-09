@@ -13,6 +13,7 @@ from app.services.finding_enrichment import (
     build_suggested_code,
     validate_and_extract_snippet,
 )
+from app.services.hybrid_review_service import HybridReviewService
 from app.services.language_detection import get_documentation_line_numbers
 from app.services.llm_client import CodeReviewLLMClient
 
@@ -91,6 +92,11 @@ class ReviewService:
             filtered_issues.append(issue)
         result.issues = filtered_issues
 
+        if HybridReviewService._is_destructive_improved_code(
+            request.code, result.improved_code
+        ):
+            result.improved_code = request.code
+
         if not result.improved_code.strip() or (
             result.improved_code.strip() == request.code.strip()
         ):
@@ -98,7 +104,20 @@ class ReviewService:
                 request.code,
                 [issue.model_dump() for issue in result.issues],
             )
-            result.improved_code = suggested_code or request.code
+            if suggested_code is not None:
+                result.improved_code = suggested_code
+            else:
+                result.improved_code = request.code
+                if any(
+                    isinstance(issue.suggested_replacement_code, str)
+                    and issue.suggested_replacement_code.strip()
+                    != (issue.original_code_snippet or "").strip()
+                    for issue in result.issues
+                ):
+                    logger.warning(
+                        "Direct review corrected code matched original code despite valid replacement issues (filename=%s).",
+                        request.filename or "<none>",
+                    )
 
         logger.info(
             "Completed %s code review (quality_score=%d, issues=%d)",
